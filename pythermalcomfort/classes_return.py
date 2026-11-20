@@ -1125,8 +1125,8 @@ class IREQ(AutoStrMixin):
     dle_neutral: str | float | np.ndarray
 
 @dataclass(frozen=True, repr=False)
-class HEATLim(AutoStrMixin):
-    """Dataclass to represent the HEAT-Lim calculation results.
+class HEATLimSurvivability(AutoStrMixin):
+    """Dataclass to represent the HEAT-Lim survivability assessment.
 
 Attributes
 ----------
@@ -1134,6 +1134,18 @@ survive6H : bool or array-like of bool
     Whether the environmental conditions remain non-lethal for heat-stroke during a 6-hour exposure [True, False].
 survive3H : bool or array-like of bool
     Whether the environmental conditions remain non-lethal for heat-stroke during a 3-hour exposure [True, False].
+   """
+    survive6H: NumericInput
+    survive3H: NumericInput
+    flag_survivability_6H: int | np.ndarray
+    flag_survivability_3H: int | np.ndarray
+    
+@dataclass(frozen=True, repr=False)
+class HEATLimLivability(AutoStrMixin):
+    """Dataclass to represent the HEAT-Lim livability assessment.
+
+Attributes
+----------
 UHS_1p5MET : bool or array-like of bool
     Whether heat balance cannot be maintained at the baseline metabolic rate of 1.5 METs - rest to sedentary activities (`S > 0`; uncompensable heat stress).[True, False].
 Mmax : float or array-like of float
@@ -1146,8 +1158,6 @@ Mmax_W : float or array-like of float
     
     This estimate is not capped at 10 METs, therefore high values are obtained upon cold conditions.
     """
-    survive6H: NumericInput
-    survive3H: NumericInput
     UHS_1p5MET: NumericInput
     Mmax: NumericInput
     Mmax_W: NumericInput
