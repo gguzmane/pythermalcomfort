@@ -6,7 +6,7 @@ import contextlib
 import inspect
 import math
 import warnings
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from numbers import Number
 from types import MappingProxyType
@@ -16,6 +16,7 @@ import numpy as np
 from matplotlib import colors as mcolors
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.text import Text
 from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import BboxBase
 
@@ -146,6 +147,7 @@ class _PlotDefaults:
 
         p_atm: float = 101325.0
         n_tdb_points: int = 500
+        color_out_of_model: str = "#DADCDD"
         rh_line_color: str = "#a0a0a0"
         rh_line_linewidth: float = 0.8
         #: Labels are darker than their curves: the line can be faint because
@@ -209,6 +211,51 @@ _PYTHERMALCOMFORT_RC: dict[str, Any] = {
     "grid.linewidth": 0.5,
     "grid.alpha": 0.7,
 }
+
+
+def _plot_rc(font_family: str | Sequence[str] | None = None) -> dict[str, Any]:
+    """Return the package style with an optional per-plot font override."""
+    rc = dict(_PYTHERMALCOMFORT_RC)
+    if font_family is not None:
+        rc["font.family"] = font_family
+    return rc
+
+
+def _caller_texts(ax: Axes | None) -> frozenset[Text]:
+    """Return the text artists a caller added to ``ax`` before plotting.
+
+    These are ``ax.texts`` plus text inside artists added with
+    ``ax.add_artist()``, such as an ``AnchoredText`` box, so that
+    ``_apply_font_family`` leaves them in the font the caller chose.
+    """
+    if ax is None:
+        return frozenset()
+    texts = set(ax.texts)
+    for artist in ax.artists:
+        texts.update(artist.findobj(match=Text))
+    return frozenset(texts)
+
+
+def _apply_font_family(
+    ax: Axes,
+    font_family: str | Sequence[str] | None,
+    *,
+    exclude: Collection[Text] = (),
+) -> None:
+    """Apply an explicit font family to plot-owned text artists on an axis.
+
+    ``rc_context`` controls text created inside the context, but it cannot
+    restyle labels and tick text that already belong to a caller-supplied
+    axis. Applying the explicit override to the finished axis keeps those
+    elements consistent without modifying caller-owned annotations in
+    ``exclude``. ``None`` deliberately does nothing, so normal Matplotlib
+    ``rcParams`` remain authoritative by default.
+    """
+    if font_family is None:
+        return
+    for text in ax.findobj(match=Text):
+        if text not in exclude:
+            text.set_fontfamily(font_family)
 
 
 def _legend_anchor_y(
@@ -515,8 +562,14 @@ def _build_region_labels(
     output: str,
     levels: Sequence[float],
     labels: Sequence[str] | None = None,
+    right: bool = False,
 ) -> list[str]:
-    """Build labels for threshold regions from already-normalized levels."""
+    """Build labels for threshold regions from already-normalized levels.
+
+    ``right`` says on which side of each boundary a value exactly on it falls, as in
+    :class:`~pythermalcomfort._internal.validation._CategoryBins`. If False the labels
+    read ``a ≤ X < b``, and if True ``a < X ≤ b``.
+    """
     output_name = output.strip()
     if not output_name:
         raise ValueError("output must be a non-empty string.")
@@ -531,10 +584,11 @@ def _build_region_labels(
         return [str(label) for label in labels]
 
     out_name = output_name.upper()
-    region_labels = [f"{out_name} < {levels[0]:g}"]
+    below, above = ("≤", "<") if right else ("<", "≤")
+    region_labels = [f"{out_name} {below} {levels[0]:g}"]
     for lower, upper in zip(levels, levels[1:], strict=False):
-        region_labels.append(f"{lower:g} ≤ {out_name} < {upper:g}")
-    region_labels.append(f"{out_name} ≥ {levels[-1]:g}")
+        region_labels.append(f"{lower:g} {above} {out_name} {below} {upper:g}")
+    region_labels.append(f"{out_name} {'>' if right else '≥'} {levels[-1]:g}")
     return region_labels
 
 
@@ -559,8 +613,17 @@ _DEFAULT_REGION_COLORS: dict[int, tuple[str, ...]] = {
     ),
 }
 
+# Psychrometric charts usually show one comfort band between two thresholds, so its
+# three-region palette marks the middle band green instead of neutral gray.
+_PSYCHROMETRIC_REGION_COLORS: Mapping[int, tuple[str, ...]] = MappingProxyType(
+    {**_DEFAULT_REGION_COLORS, 3: ("#86AEC8", "#4CB15E", "#D88B7B")}
+)
 
-def _default_region_colors(n_regions: int) -> list[str]:
+
+def _default_region_colors(
+    n_regions: int,
+    palette: Mapping[int, tuple[str, ...]] = _DEFAULT_REGION_COLORS,
+) -> list[str]:
     """Return muted default colors from cool blue to warm terracotta.
 
     Palettes with an odd number of regions place neutral gray in the central band. Even
@@ -571,12 +634,10 @@ def _default_region_colors(n_regions: int) -> list[str]:
     if n_regions < 1:
         raise ValueError("n_regions must be at least 1.")
 
-    if n_regions in _DEFAULT_REGION_COLORS:
-        return list(_DEFAULT_REGION_COLORS[n_regions])
+    if n_regions in palette:
+        return list(palette[n_regions])
 
-    cmap = mcolors.LinearSegmentedColormap.from_list(
-        "cool_neutral_warm", _DEFAULT_REGION_COLORS[7]
-    )
+    cmap = mcolors.LinearSegmentedColormap.from_list("cool_neutral_warm", palette[7])
     positions = np.linspace(0.0, 1.0, n_regions)
     return [mcolors.to_hex(cmap(value)) for value in positions]
 
@@ -585,10 +646,11 @@ def _resolve_region_colors(
     *,
     n_regions: int,
     colors: Sequence[str] | None = None,
+    palette: Mapping[int, tuple[str, ...]] = _DEFAULT_REGION_COLORS,
 ) -> list[str]:
     """Resolve user or default region colors and validate length/format."""
     if colors is None:
-        return _default_region_colors(n_regions)
+        return _default_region_colors(n_regions, palette)
 
     resolved = [str(color) for color in colors]
     if len(resolved) != n_regions:
@@ -610,6 +672,8 @@ def _configure_regions(
     thresholds: Sequence[float],
     labels: Sequence[str] | None = None,
     colors: Sequence[str] | None = None,
+    right: bool = False,
+    palette: Mapping[int, tuple[str, ...]] = _DEFAULT_REGION_COLORS,
 ) -> RegionConfig:
     """Validate inputs and build a :class:`RegionConfig`.
 
@@ -628,6 +692,11 @@ def _configure_regions(
     colors : sequence of str, optional
         Matplotlib-compatible color for every region.  Must have length
         ``len(thresholds) + 1`` when provided.
+    right : bool, optional
+        If True, the default labels put a value exactly on a boundary in the lower
+        region (``a < X ≤ b``), otherwise in the upper one (``a ≤ X < b``).
+    palette : mapping, optional
+        Default colors keyed by number of regions, used when ``colors`` is None.
 
     Returns
     -------
@@ -649,13 +718,10 @@ def _configure_regions(
 
     normalized_levels = _normalize_levels(thresholds)
     region_labels = _build_region_labels(
-        output=output_name,
-        levels=normalized_levels,
-        labels=labels,
+        output=output_name, levels=normalized_levels, labels=labels, right=right
     )
     region_colors = _resolve_region_colors(
-        n_regions=len(normalized_levels) + 1,
-        colors=colors,
+        n_regions=len(normalized_levels) + 1, colors=colors, palette=palette
     )
 
     return RegionConfig(

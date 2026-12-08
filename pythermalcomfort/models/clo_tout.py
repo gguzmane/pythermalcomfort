@@ -40,8 +40,9 @@ def clo_tout(
     Notes
     -----
     .. note::
-        The ASHRAE 55 2020 states that it is acceptable to determine the clothing
-        insulation Icl using this equation in mechanically conditioned buildings [55ASHRAE2023]_.
+        ASHRAE 55 Section 5.2.2.2 (f) uses this relationship (its Figure 5-1) to determine
+        the clothing insulation Icl of a representative occupant for a day as a function of
+        the outdoor air temperature at 6 a.m. [55ASHRAE2023]_.
 
     .. note::
         Limitations:
@@ -75,5 +76,6 @@ def clo_tout(
     clo = np.where(tout < 26, np.power(10, -0.1635 - 0.0066 * tout), 0.46)
     clo = np.where(tout < 5, 0.818 - 0.0364 * tout, clo)
     clo = np.where(tout < -5, 1, clo)
+    clo = np.where(np.isnan(tout), np.nan, clo)
 
     return CloTOut(clo_tout=np.around(clo, 2))

@@ -75,9 +75,12 @@ def two_nodes_gagge(
     round_output : bool, optional
         If True, rounds output value. If False, it does not round it. Defaults to True.
     max_sweating : float or list of floats, optional
-        Maximum rate at which regulatory sweat is generated, [kg/h/m2]. Defaults to 500.
+        Maximum rate at which regulatory sweat is generated, [mL/h/m2]. Defaults to 500.
     w_max : float or list of floats, optional
-        Maximum skin wettedness (w) adimensional. Ranges from 0 and 1. Defaults to False.
+        Maximum skin wettedness (w) adimensional, greater than 0.06 and at most 1. 0.06
+        is the wettedness from skin diffusion alone, without sweating, so it is
+        excluded. Defaults to False, which computes it from `v` and `clo`. False and 0
+        both mean the value is computed; True and NaN are rejected.
 
     Returns
     -------
@@ -242,6 +245,38 @@ def _gagge_two_nodes_optimized(
     float,
     float,
 ]:
+    # A missing or infinite input never converges in the clothing temperature loop
+    # below, so return NaN for every output instead of raising StopIteration.
+    if not (
+        math.isfinite(tdb)
+        and math.isfinite(tr)
+        and math.isfinite(v)
+        and math.isfinite(met)
+        and math.isfinite(clo)
+        and math.isfinite(vapor_pressure)
+    ):
+        nan = math.nan
+        return (
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+            nan,
+        )
+
     # Initial variables as defined in the ASHRAE 55-2020
     air_speed = max(v, 0.1)
     k_clo = 0.25
@@ -402,7 +437,9 @@ def _gagge_two_nodes_optimized(
         e_diff = w * e_max - e_rsw  # vapor diffusion through skin
         if w > w_max:
             w = w_max
-            p_rsw = w_max / 0.94
+            # inverse of w = 0.06 + 0.94 * p_rsw, as in Gagge et al. (1986). The ASHRAE 55
+            # code uses w_max / 0.94, which makes SET discontinuous at the cap (#489)
+            p_rsw = (w_max - 0.06) / 0.94
             e_rsw = p_rsw * e_max
             e_diff = 0.06 * (1.0 - p_rsw) * e_max
         if e_max < 0:

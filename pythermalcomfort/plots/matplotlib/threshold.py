@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, Self, cast
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -22,13 +22,17 @@ from pythermalcomfort.plots.matplotlib._boundaries import (
     RegionBands,
     solve_region_bands,
 )
+from pythermalcomfort.plots.matplotlib._model_regions import _MODEL_REGIONS
 from pythermalcomfort.plots.matplotlib._shared import (
-    _PYTHERMALCOMFORT_RC,
+    _DEFAULT_REGION_COLORS,
     BasePlotResult,
     _apply_axes_style,
+    _apply_font_family,
     _AxisConfig,
+    _caller_texts,
     _configure_regions,
     _legend_anchor_y,
+    _plot_rc,
     _PlotDefaults,
     _title_y_above_legend,
 )
@@ -105,6 +109,9 @@ class ThresholdPlot(GridBasePlot):
         print(lower.threshold, lower.x[:3], lower.y[:3])
     """
 
+    # default region colors keyed by number of regions; subclasses can override it
+    _region_palette: Mapping[int, tuple[str, ...]] = _DEFAULT_REGION_COLORS
+
     def set_regions(
         self,
         *,
@@ -112,7 +119,7 @@ class ThresholdPlot(GridBasePlot):
         thresholds: Sequence[float],
         labels: Sequence[str] | None = None,
         colors: Sequence[str] | None = None,
-    ) -> ThresholdPlot:
+    ) -> Self:
         """Configure output regions.
 
         Parameters
@@ -140,8 +147,26 @@ class ThresholdPlot(GridBasePlot):
         ValueError
             If output name is empty, or thresholds/labels/colors are invalid.
         """
+        # label boundaries the way the model classifies values on them, e.g.
+        # "-0.5 ≤ PMV < 0.5" for pmv_ppd_iso but "-0.5 < PMV ≤ 0.5" for pmv_ppd_ashrae
+        try:
+            model_regions = _MODEL_REGIONS.get(self._model_func)
+        except TypeError:
+            # an unhashable callable cannot be a registered model
+            model_regions = None
+        right = (
+            model_regions is not None
+            and isinstance(output, str)
+            and output.strip() == model_regions.output
+            and model_regions.bins.right
+        )
         self._region_config = _configure_regions(
-            output=output, thresholds=thresholds, labels=labels, colors=colors
+            output=output,
+            thresholds=thresholds,
+            labels=labels,
+            colors=colors,
+            right=right,
+            palette=self._region_palette,
         )
         return self
 
@@ -301,6 +326,7 @@ class ThresholdPlot(GridBasePlot):
         fill_kws: Mapping[str, Any] | None = None,
         legend_kws: Mapping[str, Any] | None = None,
         invalid_color: str = _PlotDefaults.color_out_of_model,
+        font_family: str | Sequence[str] | None = None,
     ) -> ThresholdPlotResult:
         """Render threshold regions and their boundaries on a Matplotlib axis.
 
@@ -328,6 +354,10 @@ class ThresholdPlot(GridBasePlot):
             Keyword overrides forwarded to ``ax.legend``.
         invalid_color : str
             Color used for areas outside the model's applicability limits.
+        font_family : str or sequence of str, optional
+            Font family for this plot. If omitted, Matplotlib's current
+            ``font.family`` setting is used. Existing annotations on a
+            caller-supplied ``ax`` are not modified.
         Returns
         -------
         ThresholdPlotResult
@@ -347,7 +377,8 @@ class ThresholdPlot(GridBasePlot):
         sets how finely the boundary curves are sampled.  Both have floors, so
         omitting ``resolution`` gives a chart that is already smooth.
         """
-        with mpl.rc_context(_PYTHERMALCOMFORT_RC):
+        with mpl.rc_context(_plot_rc(font_family)):
+            existing_annotations = _caller_texts(ax)
             self._validate_plot_inputs(fill_kws=fill_kws)
             self._validate_invalid_color(invalid_color)
 
@@ -445,6 +476,7 @@ class ThresholdPlot(GridBasePlot):
             ax.set_ylabel(y_axis.name)
             if title is not None:
                 ax.set_title(title, y=title_y)
+            _apply_font_family(ax, font_family, exclude=existing_annotations)
 
             return ThresholdPlotResult(
                 fig=fig,

@@ -8,6 +8,163 @@ Unreleased
   estimates (``Mmax``), with predefined young and older adult profiles and
   support for custom personal profiles.
 
+* Avoid division by zero in the PHS radiative heat transfer coefficient when
+  clothing and radiant temperatures are equal. This also fixes threshold searches
+  in ``sports_heat_stress_risk``
+  (`#563 <https://github.com/pythermalcomfort/pythermalcomfort/issues/563>`_).
+
+* Tests for ``at``, ``esi``, ``pmv_ppd_iso`` and ``vertical_tmp_grad_ppd`` now assert
+  their comparisons. Before, six checks discarded the result and passed whatever the
+  model returned. Corrected the expected values of ``test_at_q`` and
+  ``test_esi_boundary_conditions``, which were wrong
+  (`#527 <https://github.com/pythermalcomfort/pythermalcomfort/issues/527>`_).
+* Added tests of ``use_fans_heatwaves`` with ``limit_inputs=False``, for scalar and
+  array inputs inside and outside the applicability limits
+  (`#526 <https://github.com/pythermalcomfort/pythermalcomfort/issues/526>`_).
+* ``ridge_regression_predict_t_re_t_sk`` with scalar inputs and ``duration=1`` now
+  returns ``t_re`` and ``t_sk`` of shape ``(1,)``, as documented. Before, they were
+  0-d arrays
+  (`#521 <https://github.com/pythermalcomfort/pythermalcomfort/issues/521>`_).
+* ``clo_tout`` now returns NaN for a NaN ``tout``, and ``humidex`` returns a NaN
+  ``discomfort`` where ``humidex`` is NaN. Before, a NaN input fell through to the
+  last branch and gave a plausible result: ``clo_tout`` returned 0.46 and ``humidex``
+  returned "Heat stroke probable"
+  (`#522 <https://github.com/pythermalcomfort/pythermalcomfort/issues/522>`_).
+* Added ``clo_individual_garment_groups``, which lists the keys of
+  ``clo_individual_garments`` under the headings of the ASHRAE 55 garment table, in
+  table order, with the chairs as a last group. Added the five rows the dictionary
+  lacked: ``"Sweater vest (thin)"`` 0.13, ``"Sweater vest (thick)"`` 0.22,
+  ``"Sandals/thongs"`` 0.02, ``"Net chair"`` 0.0 and ``"Wooden side arm chair"`` 0.0.
+  Existing keys and values are unchanged
+  (`#478 <https://github.com/pythermalcomfort/pythermalcomfort/issues/478>`_).
+* ``phs`` now returns NaN for a point where any input is NaN or infinite, and for
+  inputs whose temperature loops do not converge, such as ``weight=1e-300``. Before,
+  the call never returned, and in an array call one such point stopped every point
+  from returning
+  (`#524 <https://github.com/pythermalcomfort/pythermalcomfort/issues/524>`_).
+* ``sports_heat_stress_risk`` now returns NaN for every output, ``recommendation``
+  included, at a point where ``tdb``, ``tr``, ``rh`` or ``vr`` is NaN.
+  The other points of an array are still calculated. Before, a NaN ``tr``, ``rh`` or
+  ``vr`` never returned, and a NaN ``tdb`` raised "Risk level could not be determined
+  due to NaN thresholds". ``recommendation`` is now an object array rather than a
+  string array, so it can hold NaN
+  (`#524 <https://github.com/pythermalcomfort/pythermalcomfort/issues/524>`_).
+* ``phs`` now raises ``ValueError`` when ``height``, ``i_mst`` or ``met`` is 0 or
+  below, and with ``limit_inputs=False`` returns a value for ``clo=0``. Before, a
+  negative ``met`` such as -1000 never returned, and the other inputs divided by zero
+  inside the kernel and returned uninitialised memory, for example ``t_re=4.6e-310``
+  (`#523 <https://github.com/pythermalcomfort/pythermalcomfort/issues/523>`_).
+
+4.8.1 (2026-11-05)
+------------------
+
+* ``two_nodes_gagge``, and so ``set_tmp`` and ``use_fans_heatwaves``, now return NaN
+  for a point where ``tdb``, ``tr``, ``v``, ``rh``, ``met`` or ``clo`` is NaN or
+  infinite. Before, one such point raised ``StopIteration`` ("Max iterations
+  exceeded") and no results were returned for any point.
+* Corrected the ``scale_wind_speed_log`` docstring. Sharples and Baron-Hay (2023)
+  recommend a zero-plane displacement of 0 for scaling 10 m wind to 2 m, and the
+  0.5 m values in their Table 1 are a cap, not a displacement height for urban areas.
+  Removed three roughness lengths (0.4, 0.6 and 1.6 m) that are not in the cited
+  report, and noted that the profile does not describe wind inside a building or tree
+  canopy.
+* Fixed the UTCI panel of ``examples/manuscript-v4/example-1.py``: since 4.8.0 the
+  legend has an extra "Out of model limits" entry, and its third row covered the panel
+  title.
+
+4.8.0 (2026-10-31)
+------------------
+
+* **Breaking:** every yes/no model output is now a float: 1.0 if the condition holds,
+  0.0 if not, and NaN where the inputs are outside the model's applicability limits.
+  Before, the same outputs were booleans in some models and in some settings, floats
+  or object arrays in others, and the adaptive models returned ``False`` instead of
+  NaN outside their limits. This affects ``acceptability_80`` and ``acceptability_90``
+  of ``adaptive_ashrae``, the three ``acceptability_cat_*`` of ``adaptive_en``,
+  ``acceptability`` of ``ankle_draft`` and ``vertical_tmp_grad_ppd``, ``compliance``
+  of ``pmv_ppd_ashrae`` and the four ``heat_strain*`` outputs of
+  ``use_fans_heatwaves``. Code that uses one of them as a boolean mask, for example
+  ``df[result.acceptability_80]`` or ``np.select([result.acceptability_80], ...)``,
+  should compare with 1 instead: ``result.acceptability_80 == 1``. That comparison
+  also works with earlier versions
+  (`#484 <https://github.com/pythermalcomfort/pythermalcomfort/issues/484>`_).
+* Removed the ``temp_core_neutral`` keyword argument of ``two_nodes_gagge_sleep``. The
+  model always derived core temperature from the Yan et al. (2022) time polynomial and
+  ignored the value passed. Passing it now raises ``TypeError`` instead of being
+  silently ignored
+  (`#387 <https://github.com/pythermalcomfort/pythermalcomfort/issues/387>`_).
+* ``solar_gain`` no longer rounds the rotated solar angles to three decimals before it
+  looks up the projected area factor of a supine person, so supine results match the
+  CBE Thermal Comfort Tool. The change is in the fourth or fifth significant figure
+  (`#451 <https://github.com/pythermalcomfort/pythermalcomfort/issues/451>`_).
+* Fixed ``two_nodes_gagge_sleep`` returning negative skin wettedness and an implausibly
+  low ``disc`` when the air is more humid than the skin, for example at 38 °C and 90 %
+  RH. It now uses the same guards as ``two_nodes_gagge``: no sweat evaporates and
+  wettedness is ``w_max`` when the maximum evaporative capacity is zero or negative, and
+  ``disc`` is 6 when sweating can no longer cope. In that example ``wet`` changes from
+  -1.69 to 0.71, ``disc`` from 1.32 to 6.0 and ``set`` from 52.6 °C to 42.4 °C
+  (`#501 <https://github.com/pythermalcomfort/pythermalcomfort/issues/501>`_).
+* ``adaptive_ashrae`` now rounds reported IP temperatures to one decimal place
+  when ``round_output=True``
+  (`#428 <https://github.com/pythermalcomfort/pythermalcomfort/issues/428>`_).
+* ``round_output`` no longer changes ``acceptability_80`` and ``acceptability_90`` in
+  ``adaptive_ashrae``. It used to round ``t_cmf`` before the comfort limits were
+  calculated, so an operative temperature within 0.05 °C of a limit could be accepted
+  with ``round_output=True`` and rejected with ``round_output=False``. The limits and
+  acceptability now always come from unrounded values, as in jsthermalcomfort, and only
+  the five reported temperatures are rounded. For example, ``tdb=tr=21.11``,
+  ``t_running_mean=22`` and ``v=0.1`` is now outside the 80 % band for both settings
+  (`#500 <https://github.com/pythermalcomfort/pythermalcomfort/issues/500>`_).
+* Refined the default look of ``PsychrometricPlot``. The humidity-ratio axis is now on
+  the right, a band between two thresholds is drawn green between blue and
+  terracotta, and out-of-model areas use a lighter gray. Explicit ``labels``,
+  ``colors`` and ``invalid_color`` still take precedence
+  (`#417 <https://github.com/pythermalcomfort/pythermalcomfort/issues/417>`_).
+* The default region labels of ``ThresholdPlot`` and ``PsychrometricPlot`` now show on
+  which side of a threshold a value exactly on it falls, as the model classifies it.
+  For example, ``pmv_ppd_ashrae`` gives ``-0.5 < PMV ≤ 0.5`` and ``pmv_ppd_iso`` gives
+  ``-0.5 ≤ PMV < 0.5``. Before, every label read ``a ≤ X < b``.
+* Added ``SummaryPlot.set_regions(preset=...)`` with the presets ``"pmv_iso"``,
+  ``"pmv_ashrae"``, ``"utci"`` and ``"heat_index"``. Each preset takes its thresholds,
+  labels and boundary rule from the model, so a summary matches the model's own
+  categories. UTCI and Heat Index values must be in °C. Column names, labels and colors
+  can be overridden
+  (`#458 <https://github.com/pythermalcomfort/pythermalcomfort/issues/458>`_).
+
+4.7.0 (2026-10-27)
+------------------
+
+* Fixed a discontinuity in SET from ``two_nodes_gagge``, ``set_tmp`` and
+  ``two_nodes_gagge_sleep``. When skin wettedness reached its maximum ``w_max``, the
+  model set the regulatory sweating fraction to ``w_max / 0.94`` instead of
+  ``(w_max - 0.06) / 0.94``, so the skin lost about 8 % more heat by evaporation than
+  just below the cap. SET could jump by up to 0.5 °C for a 0.001 °C change in air
+  temperature. The new formula follows Gagge et al. (1986) and JOS-3, and deliberately
+  departs from the ASHRAE 55 reference code, which has the same error. Results change
+  only where wettedness reaches ``w_max``, mostly hot conditions with high metabolic
+  rates. For example, ``cooling_effect`` returns 5.11 °C instead of 5.14 °C at
+  35 °C, 90 % RH, 1.5 m/s, 2.5 met and 0.2 clo, and ``disc`` is now exactly 4.7 at
+  the cap instead of 5.3-6.0.
+  ``pmv_ppd_ashrae`` (through the cooling effect) and ``use_fans_heatwaves`` results
+  change in the same conditions.
+  ``two_nodes_gagge`` now rejects a user-supplied ``w_max`` of 0.06 or less, above 1,
+  NaN or ``True``, also inside a list such as ``[True, 0.5]``. Below 0.06 the
+  sweating rate at the cap would be negative, and at exactly 0.06 ``disc`` divided by
+  zero. ``False`` and ``0`` still mean that the model computes ``w_max`` from ``v``
+  and ``clo`` (`#489
+  <https://github.com/pythermalcomfort/pythermalcomfort/issues/489>`_).
+* Fixed the IP cooling effect conversion to use the Celsius-to-Fahrenheit
+  temperature difference factor of 1.8 (`#473
+  <https://github.com/pythermalcomfort/pythermalcomfort/issues/473>`_).
+* ``JOS3.t_core`` now has a setter, like ``t_skin``: ``model.t_core = 38.0`` sets the
+  core temperatures of all 17 segments (a scalar, an array of 17 values, or a dict of
+  body parts). Before, it raised ``AttributeError``. The ``t_core`` and ``t_skin``
+  docstrings now say that the returned arrays are copies, so ``model.t_core[:] = x``
+  does not change the model (`#481
+  <https://github.com/pythermalcomfort/pythermalcomfort/issues/481>`_).
+* Matplotlib plotting classes now accept ``font_family`` in ``plot()`` for a
+  per-chart font override while continuing to respect the global Matplotlib
+  ``font.family`` setting (#454).
 * Dropped support for Python 3.10, which reached end of life in October 2026.
   pythermalcomfort now requires Python 3.11 or later. Users on Python 3.10 keep
   getting 4.6.2 from pip.
