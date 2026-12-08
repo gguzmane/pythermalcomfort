@@ -6,39 +6,40 @@ from pythermalcomfort.classes_input import HeatLimInputs, _HeatLimProfiles
 from pythermalcomfort.classes_return import HEATLim
 
 Lh_vap =  2426	#J·g-1	Heat of vaporisation of sweat at 30⁰C. 
-σ = 5.67E-08	#W·m-2·K-4	Stefan-Boltzmann constant.
+sigma = 5.67E-08	#W·m-2·K-4	Stefan-Boltzmann constant.
 LR	= 16.5	#K·kPa-1	Lewis Relation.
 
 
 @dataclass(frozen=True)
 class Profiles:
-    """Namespace of predefined HEAT-Lim personal profiles.
+    """Predefined HEAT-Lim personal profiles.
 
 Use attributes such as `Profiles.OLDER_ADULT` or `Profiles.YOUNG_ADULT` to
 access reference profile values.
 
-NOTE: Morfology values defer from Vanos et. al. (2023), and the values are representative
- of the US population between 2015 and 2018 (Fryar et al., 2021). Corresponding to morphology 
- for or young (20-29) and older (60-69) adults females.
- 
-We recommend selecting body morphology values appropriate to the population of interest.
- These values may be obtained from nationally representative anthropometric datasets or from references to healthy populations.
+NOTE: The default global profiles' mass and height represent a global, population-weighted average
+across both sexes and are intended to be broadly representative of the world's population in 2000
+rather than a single country, based on NCD Risk Factor Collaboration (NCD-RisC) datasets (NCD-RisC, 2016, 2026).
 
+However, users targeting a specific country, sex, or present-day cohort can obtain population-specific
+morphology of interest by repeating a similar approach using the NCD-RisC data or by reviewing 
+country-specific databases. 
 """
 
-    YOUNG_ADULT = _HeatLimProfiles(mass=74.9, height=1.626, f_eff =0.73, Icl = 0.36, 
+    YOUNG_ADULT = _HeatLimProfiles(mass=61.2, height=1.636, f_eff =0.73, Icl = 0.36, 
                               Re_cl = 0.01, wmax = 0.75, srmax =0.41)
-    OLDER_ADULT = _HeatLimProfiles(mass=78.2, height=1.607, f_eff =0.73, Icl = 0.36, 
-                             Re_cl = 0.01, wmax = 0.52, srmax =0.33)
-    
+    OLDER_ADULT = _HeatLimProfiles(mass=61.2, height=1.595, f_eff =0.73, Icl = 0.36, 
+                             Re_cl = 0.01, wmax = 0.52, srmax =0.33)    
     
 
-def Psa_kPa_from_TaC(T_C:float) -> float:
-    """Estimate saturated vapour pressure from air temperature.
+def Psa_kPa_from_TaC(tdb:float) -> float:
+    """Estimate the saturation vapour pressure of water from air temperature.
+    Uses the Antoine equation in the natural-log form commonly
+    applied in human heat-balance modelling.
 
 Parameters
 ----------
-T_C : float
+tdb : float
     Dry-bulb air temperature [°C]
 
 Returns
@@ -47,7 +48,7 @@ float
     Saturated vapour pressure [kPa].
 """
     
-    Psa_kPa = np.exp(18.956-(4030.18/(T_C+235)))/10
+    Psa_kPa = np.exp(18.956-(4030.18/(tdb+235)))/10
     return Psa_kPa
 
 
@@ -126,23 +127,14 @@ float
     return round(watts_per_kg, 3)
    
 
-factor_MET_YOUNG_ADULT_OLD = get_METadults_conversion_factor(0.97) #V1/V2
-# print(f"1 MET 18-40 OLD= {factor_MET_YOUNG_ADULT_OLD} W*kg^-1")
-factor_MET_YOUNG_ADULT_NEW = get_METadults_conversion_factor(0.85) #V3
-
-def MET_to_MetabolicRate_W_Mass(METS:float, Mass:float) -> float:
+def MET_to_MetabolicRate_W_mass(METS:float, mass:float) -> float:
     """Convert metabolic heat production from metabolic equivalents to watts.
-    
-    The conversion factor for metabolic heat production is based on
-    standardized resting metabolic rate definition 3.5 ml O2.kg⁻¹.min⁻¹ (Jetté et al., 1990)
-    with a fixed energy yield of 21 kJ.l O2⁻¹ (i.e. respiratory exchange ratio of ~0.97). 
-    (See Cramer and Jay, 2019)
-    The combination of both factors leads a conversion factor of 1 MET=1.225 W/kg as a result.
-
+    The conversion factor is based on standardized resting metabolic rate,
+    see: `get_METadults_conversion_factor()` function for details.
 ----------
 METS : float
     Energy expenditure [MET].
-Mass : float
+mass : float
     Body mass [kg].
 
 Returns
@@ -150,25 +142,23 @@ Returns
 float
     Metabolic power [W].
 """
-    Watts = METS*factor_MET_YOUNG_ADULT_NEW*Mass
+    #Here as legacy reference, the conversion factor for adults is based on a fixed energy yield of 21 kJ.l O2⁻¹ (i.e. respiratory exchange ratio of ~0.97).
+    #factor_MET_YOUNG_ADULT_OLD = get_METadults_conversion_factor(0.97) #V1/V2
+    factor_MET_YOUNG_ADULT_NEW = get_METadults_conversion_factor(0.85) #V3
+    Watts = METS*factor_MET_YOUNG_ADULT_NEW*mass
     return Watts
 
 
-def MetabolicRate_W_to_MET_Mass(Watts:float, Mass:float) -> float:
+def MetabolicRate_W_to_MET_mass(Watts:float, mass:float) -> float:
     """ Convert metabolic heat production from watts to metabolic equivalents.
-    
-    The conversion factor for metabolic heat production is based on
-    standardized resting metabolic rate definition 3.5 ml O2.kg⁻¹.min⁻¹ (Jetté et al., 1990)
-    with a fixed energy yield of 21 kJ.l O2⁻¹ (i.e. respiratory exchange ratio of ~0.97). 
-    (See Cramer and Jay, 2019)
-    The combination of both factors leads a conversion factor of 1 MET=1.225 W/kg as a result.
-        
+    The conversion factor is based on standardized resting metabolic rate,
+    see: `get_METadults_conversion_factor()` function for details.
 
 Parameters
 ----------
 Watts : float
     Metabolic power [W].
-Mass : float
+mass : float
     Body mass [kg].
 
 Returns
@@ -176,8 +166,10 @@ Returns
 float
     Energy expenditure [MET].
 """
-
-    METS = Watts/(factor_MET_YOUNG_ADULT_NEW*Mass)
+    #Here as legacy reference, the conversion factor for adults is based on a fixed energy yield of 21 kJ.l O2⁻¹ (i.e. respiratory exchange ratio of ~0.97).
+    #factor_MET_YOUNG_ADULT_OLD = get_METadults_conversion_factor(0.97) #V1/V2
+    factor_MET_YOUNG_ADULT_NEW = get_METadults_conversion_factor(0.85) #V3
+    METS = Watts/(factor_MET_YOUNG_ADULT_NEW*mass)
     return METS
 
 def AD_from_mass_height(Mass:float,Height:float) -> float:  
@@ -255,14 +247,14 @@ float
     Rcl = 0.155*Icl
     return Rcl
         
-def hr_cof_from_radiant_features(Tr_C:float,Tsk_C:float,Emm_sk:float,f_eff:float) -> float:
+def hr_cof_from_radiant_features(tr:float,tsk:float,Emm_sk:float,f_eff:float) -> float:
     """Estimate radiative heat transfer coefficient.
 
 Parameters
 ----------
-Tr_C : float
+tr : float
     Mean radiant temperature [°C].
-Tsk_C : float
+tsk : float
     Mean skin temperature [°C].
 Emm_sk : float
     Area-weighted emissivity of the clothed body surface [dimensionless].
@@ -274,13 +266,12 @@ Returns
 float
     Radiative heat transfer coefficient [W·m⁻²·K⁻¹].
 """
-    Boltzmann = 5.67*10**-8 # [W·m-2·K-4]	Stefan-Boltzmann constant.
-    hr_cof = 4*Emm_sk*Boltzmann*f_eff*((273.2+(Tsk_C+Tr_C)/2)**3)
+    hr_cof = 4*Emm_sk*sigma*f_eff*((273.2+(tsk+tr)/2)**3)
 
     return hr_cof
     
 
-def h_coef_from_hc_hr(hc_cof:float,hr_cof:float) -> float:
+def h_cof_from_hc_hr(hc_cof:float,hr_cof:float) -> float:
     """Estimate combined convective and radiative heat transfer coefficient.
 
 Parameters
@@ -317,23 +308,23 @@ Returns
 float
     Operative temperature [°C].
 """
-    to_C=((hr_cof*mrt_C)+(hc_cof*Ta_C))/(hr_cof+hc_cof)
-    return to_C
+    t_o=((hr_cof*mrt_C)+(hc_cof*Ta_C))/(hr_cof+hc_cof)
+    return t_o
 
-def Dry_Heat_Loss_c_plus_r(Tsk_C:float,to_C:float,Icl:float,h_cof:float,Ad:float) -> float:
+def Dry_Heat_Loss_c_plus_r(tsk:float,t_o:float,Icl:float,h_cof:float,ad:float) -> float:
     """Estimate dry heat loss by convection and radiation.
 
 Parameters
 ----------
-Tsk_C : float
+tsk : float
     Mean skin temperature [°C].
-to_C : float
+t_o : float
     Operative temperature [°C].
 Icl : float
     Clothing insulation [clo].
 h_cof : float
     Combined heat transfer coefficient [W·m⁻²·K⁻¹].
-Ad : float
+ad : float
     Body surface area [m²].
 
 Returns
@@ -345,8 +336,8 @@ float
     Rcl	= Rcl_from_Icl(Icl)	#[m2·⁰C·W-1]	Intrinsic clothing insulation
     
     
-    Dry_Heat_Loss_AD = (Tsk_C-to_C)/(Rcl+(1/(h_cof*fcl)))
-    Dry_Heat_Loss = Dry_Heat_Loss_AD*Ad #Conversion from w.M-2 to W
+    Dry_Heat_Loss_AD = (tsk-t_o)/(Rcl+(1/(h_cof*fcl)))
+    Dry_Heat_Loss = Dry_Heat_Loss_AD*ad #Conversion from w.M-2 to W
     return Dry_Heat_Loss
     
 
@@ -355,7 +346,7 @@ float
 # =============================================================================
 
 	
-def Cres_from_M_Ta(M:float,Ta_C:float,Ad:float) -> float:
+def Cres_from_M_Ta(M:float,Ta_C:float,ad:float) -> float:
     """Estimate respiratory convective heat loss.
 
 Parameters
@@ -364,7 +355,7 @@ M : float
      Rate of metabolic energy expenditure [W].
 Ta_C : float
     Dry-bulb air temperature [°C].
-Ad : float
+ad : float
     Body surface area [m²].
 
 Returns
@@ -372,10 +363,10 @@ Returns
 float
     Respiratory convective heat loss [W].
 """
-    Cres = 0.0014*M*(34-Ta_C)*Ad
+    Cres = 0.0014*M*(34-Ta_C)*ad
     return Cres
 
-def Eres_from_M_Pa(M:float,Pa_kPa:float,Ad:float) -> float:
+def Eres_from_M_Pa(M:float,Pa_kPa:float,ad:float) -> float:
     """Estimate respiratory evaporative heat loss.
 
 Parameters
@@ -384,7 +375,7 @@ M : float
      Rate of metabolic energy expenditure [W].
 Pa_kPa : float
     Ambient vapour pressure [kPa].
-Ad : float
+ad : float
     Body surface area [m²].
 
 Returns
@@ -392,13 +383,13 @@ Returns
 float
     Respiratory evaporative heat loss [W].
 """
-    Eres = 0.0173*M*(5.86618428-Pa_kPa)*Ad
+    Eres = 0.0173*M*(5.86618428-Pa_kPa)*ad
     
     return Eres
 
 
 # =============================================================================
-# Estimation of Evaporation required and ambiental possible
+# Estimation of Evaporation required and environmental possible
 # =============================================================================
 
 
@@ -450,7 +441,7 @@ float
 
 
 
-def Emax_env(Psk_s:float,Pv_kPa:float,Re_cl:float,he_cof:float,Icl:float,AD:float) -> float:
+def Emax_env(Psk_s:float,Pv_kPa:float,Re_cl:float,he_cof:float,Icl:float,ad:float) -> float:
     """Estimate maximum evaporative heat loss at skin constrained by clothing.
     
     This is  the maximum evaporative heat loss for a given thermal environment 
@@ -468,7 +459,7 @@ he_cof : float
     Evaporative heat transfer coefficient [W·m⁻²·kPa⁻¹].
 Icl : float
     Clothing insulation [clo].
-AD : float
+ad : float
     Body surface area [m²].
 
 Returns
@@ -479,10 +470,10 @@ float
     fcl	= fcl_from_Icl(Icl)	#Ratio of clothed body surface to nude body surface (dimensionless)
 
     Emax_env_AD = (Psk_s-Pv_kPa)/(Re_cl+(1/(he_cof*fcl)))            
-    Emax_env = Emax_env_AD*AD 
+    Emax_env = Emax_env_AD*ad 
     return Emax_env
 
-def Emax_wettedness(wmax:float,Psk_s:float,Pv_kPa:float,Re_cl:float,he_cof:float,Icl:float,AD:float) -> float:
+def Emax_wettedness(wmax:float,Psk_s:float,Pv_kPa:float,Re_cl:float,he_cof:float,Icl:float,ad:float) -> float:
     """Estimate maximum (environmental allowed) evaporative heat loss constrained by skin wettedness and clothing.
     
     This function estimates the biophysical evaporative heat loss accounting as additional 
@@ -503,7 +494,7 @@ he_cof : float
     Evaporative heat transfer coefficient [W·m⁻²·kPa⁻¹].
 Icl : float
     Clothing insulation [clo].
-AD : float
+ad : float
     Body surface area [m²].
 
 Returns
@@ -515,7 +506,7 @@ float
     fcl	= fcl_from_Icl(Icl)	#Ratio of clothed body surface to nude body surface (dimensionless)
 
     Emax_wettedness_AD = wmax*(Psk_s-Pv_kPa)/(Re_cl+(1/(he_cof*fcl)))            
-    Emax_wettedness = Emax_wettedness_AD*AD 
+    Emax_wettedness = Emax_wettedness_AD*ad 
     return Emax_wettedness
 
 
@@ -629,7 +620,7 @@ float
 def Ssurvive_from_Exposure_time(Exp_time) -> float:
     """Estimate the critical heat storage rate for the selected exposure time.
     
-This function estimates the critical rate of heat storage (Ssurv) before inevitable
+This function estimates the critical rate of heat storage (Ssurvive) before inevitable
 heat stroke death during rest for exposure times of 6 and 3 hours.
 Here is assumed to have a linear increase of 6°C (Starting temperature at 37 °C)
 and a Human body-specific heat capacity of C_p= 2.98 kJ/(Kg.Â°C). 
@@ -653,8 +644,8 @@ float
         message = f"results: status must be one of {valid!r}."
         raise ValueError(message)
     #Estimation of constant power along exposure time
-    DQ = 2.98*6  #CP.dT (change of temperature of 6 degrees)
-    Ssurvive = (DQ * 1000)/(Exp_time*3600) #1000 is conversion from KJ to J, and 3600 conversion seg to hours
+    deltaQ = 2.98*6  #CP.dT (change of temperature of 6 degrees)
+    Ssurvive = (deltaQ * 1000)/(Exp_time*3600) #1000 is conversion from KJ to J, and 3600 conversion seg to hours
     
     return Ssurvive
 
@@ -672,13 +663,10 @@ In addition to determining survivability as a Boolean outcome, the algorithm ass
 The survivability categories are defined as follows:
 
 1: Survives while remaining within maximal sweating limits.
-2: Survives despite exceeding maximal sweat production capacity, because the resulting evaporative heat loss remains sufficient
-   to keep body heat storage below the lethal threshold.
-3: Does not remain thermally compensable because environmental evaporative limitations (e.g., high humidity) are restrictive,
-   but the resulting heat storage remains below the lethal threshold.
-4: Does not survive because maximum sweat production is insufficient to dissipate the required evaporative heat loss, despite sufficient
-   environmental evaporative capacity.
-5: Does not survive because both environmental evaporative limitations and maximum sweat production capacity are insufficient.
+2: Survives despite exceeding maximal sweating capacity.
+3: Does not survive because environmental conditions severely restrict evaporative heat loss (typically high humidity).
+4: Does not survive because the required sweat rate exceeds the individual's maximal sweating capacity (typically hot, dry conditions).
+5: Does not survive because both environmental evaporative limitations and maximal sweating capacity are exceeded.
 
 Parameters
 ----------
@@ -744,26 +732,55 @@ tuple
 def livability_Mmax(Ereq:float,Emax_wettedness:float,Emax_sweat:float,M_rest:float, Mass:float) -> float:
     """Estimate livability to a given environment.
 
-Livability is the maximum metabolic rate (Mmax) that can be generated before S≥0, 
-or sustained compensable heat stress, whith M = Hprod. The Mmax value indicates the 
+Livability is the maximum metabolic rate (Mmax) that can be generated while S≤0, 
+or sustained compensable heat stress. The Mmax value indicates the 
 sustained activity levels (intensity but not duration) possible without unchecked 
 rises in Tcore (i.e., uncompensable heat stress) within a given steady-state 
 thermal environment. 
 
-After checking that heat stress is compensable (Ereq≤Emaxlim) Mmax is estimated 
-as follows.
+After checking that heat stress is compensable at a certain minimum metabolic rate (M_rest),
+by comparing (Ereq ≤ Emaxlim), Mmax is estimated reorganizing the heat balance equation asssuming
+an imbalance S≤0, with S = S_available.
 
-    M_max  = Emax_lim  -  H_loss  
-    or
-    M_max  = Emax_lim  -  H_loss
+Therefore Mmax accounts for the metabolic heat from rest-to-sedentary activities 
+plus that extra heat available to be produced and keep heat stress compensable:
     
+   Mmax = S_available + M_rest 
+    
+Therefore, at the momment the heat imbalance (Ereq ≤ Emaxlim or S≤0), and 
+assuming M_rest could be seen as:
+
+    (1) Evaluated at M_rest in terms of evaporative exchanges
+        S_available  = Emax_lim - Ereq 
+        
+    or
+    (2) - S_available  = M_rest - Emax_lim  - Hdry - Cres - Eres
+        (evaluating the whole heat balance equation)
+    
+    
+    To remove S_available, and put equations in Mmax terms we replace S_available with (M_max - M_rest):
+    
+    (1)    
+    (M_max - M_rest)   = Emax_lim - Ereq
+    M_max   = Emax_lim - Ereq + M_rest
+    
+    (2)
+    -(M_max - M_rest)   = M_rest - Emax_lim  - Hdry - Cres - Eres
+    - M_max + M_rest   = M_rest - Emax_lim  - Hdry - Cres - Eres
+    - M_max   =  - Emax_lim  - Hdry - Cres - Eres   
+      M_max   =  Emax_lim  + Hdry + Cres + Eres      
+      
 Notice that:
     - Emax_lim is the minimum value (or most restrictive) among Emax_wettedness and Emax_sweat
-    - H_loss can be represented either by (Hdry +Cres +Eres) or (Ereq + Hprod). 
+    - The other heat exchanges Emax_lim can be represented either by (Hdry +Cres +Eres) or (Ereq + Hprod). 
 
 Mmax is capped at 10 METs to prevent unrealistically high estimates under 
 cooler conditions and removing the previous recommendation to restrict livability
 analyses to air temperatures above 25°C. This change was already applied in HEAT-Lim V2.
+
+For V3, we change the equation for Mmax from (M_max   = Emax_lim - Ereq + M_rest) 
+to (M_max   =  Emax_lim  + Hdry + Cres + Eres) since future developments will solve M_max iteratively
+to not assume Cres and Eres at 1.5 MET.
     
 Parameters
 ----------
@@ -872,7 +889,7 @@ Returns
 HEATLim
     Dataclass containing 3-hour and 6-hour survivability, heat stress compensability at
     1.5 MET, and maximum sustainable metabolic rate (Mmax) in watts and translated into
-    metabolic equivalents (MET 18-40 y).
+    metabolic equivalents (MET 19-59 y).
     
 Raises
 ------
@@ -922,7 +939,7 @@ Nature Communications, 14, 7653.
 https://doi.org/10.1038/s41467-023-43121-5
 
 HEAT-Lim V3 source code:
-<GitHub repository URL ; Still not released HeatFutures lab is reviewing documentation: https://github.com/gguzmane/HEAT-Lim>
+<GitHub repository URL: https://github.com/Heat-Futures-Laboratory/HEAT-Lim>
 
 """
 
@@ -945,14 +962,14 @@ HEAT-Lim V3 source code:
     #---------------------------------------------------------------------------
     
     mass = profile.mass #[kg] Body mass
-    AD  = AD_from_mass_height(profile.mass,profile.height) #[m²] Body surface area
+    ad  = AD_from_mass_height(profile.mass,profile.height) #[m²] Body surface area
     wmax = profile.wmax #[dimensionless] Maximum skin wettedness
     srmax_rel = profile.srmax #[l·h⁻¹.m⁻²] Maximum sweat rate relative to surface area
-    srmax_abs = srmax_rel*AD #[l·h⁻¹] Maximum sweat rate 
+    srmax_abs = srmax_rel*ad #[l·h⁻¹] Maximum sweat rate 
     f_eff	= profile.f_eff #[dimensionless] Effective radiative area factor (Relative to corporal posture)
     Icl = profile.Icl #[clo] Clothing insulation
     Re_cl = profile.Re_cl#[m²·kPa·W⁻¹] Evaporative clothing resistance
-    Tskmax_C = 36  # [°C] Maximum skin temperature (Informed by Fisher et al. (2025)).
+    tsk_max = 36  # [°C] Maximum skin temperature (Informed by Fisher et al. (2025)).
     Emm_sk = 0.98 # [dimensionless] Emissivity of human skin
     
     #Estimations
@@ -962,23 +979,23 @@ HEAT-Lim V3 source code:
     # =============================================================================
     #  Metabolic Heat Flux (Hprod = M-W)	
     # =============================================================================
-    M_rest = MET_to_MetabolicRate_W_Mass(1.5, mass) # [W] Resting metabolic power assuming 1.5 METs (~1.8 W·kg⁻¹).
+    M_rest = MET_to_MetabolicRate_W_Mass(1.5, mass) # [W] Reference metabolic power assuming 1.5 METs (~1.8 W·kg⁻¹).
     W =  0 #no work done.						            		
     # =============================================================================
     # Dry Heat Loss from the Skin (C+R)		
     # =============================================================================
     hc_cof = hc_cof_from_Av(vr)  # [W·m⁻²·K⁻¹] Convective heat transfer coefficient.
-    hr_cof = hr_cof_from_radiant_features(tr, Tskmax_C, Emm_sk, f_eff)  # [W·m⁻²·K⁻¹] Linear radiative heat transfer coefficient.
-    h_cof = h_coef_from_hc_hr(hc_cof, hr_cof)  # [W·m⁻²·K⁻¹] Combined heat transfer coefficient.
-    to_C = to_from_hr_tr_hc_ta(hr_cof, tr, hc_cof, tdb)  # [°C] Operative temperature.
-    Dry_Heat_Loss = Dry_Heat_Loss_c_plus_r(Tskmax_C, to_C, Icl, h_cof, AD)  # [W] Dry heat loss by convection and radiation.
+    hr_cof = hr_cof_from_radiant_features(tr, tsk_max, Emm_sk, f_eff)  # [W·m⁻²·K⁻¹] Linear radiative heat transfer coefficient.
+    h_cof = h_cof_from_hc_hr(hc_cof, hr_cof)  # [W·m⁻²·K⁻¹] Combined heat transfer coefficient.
+    t_o = to_from_hr_tr_hc_ta(hr_cof, tr, hc_cof, tdb)  # [°C] Operative temperature.
+    Dry_Heat_Loss = Dry_Heat_Loss_c_plus_r(tsk_max, t_o, Icl, h_cof, ad)  # [W] Dry heat loss by convection and radiation.
     # =============================================================================
     #  Heat Loss from Respiration (Cres+Eres)	
     # =============================================================================
-    Cres = Cres_from_M_Ta(M_rest, tdb, AD)  # [W] Respiratory convective heat loss.
-    Eres = Eres_from_M_Pa(M_rest, Pv_kPa, AD)  # [W] Respiratory evaporative heat loss.
+    Cres = Cres_from_M_Ta(M_rest, tdb, ad)  # [W] Respiratory convective heat loss.
+    Eres = Eres_from_M_Pa(M_rest, Pv_kPa, ad)  # [W] Respiratory evaporative heat loss.
     # =============================================================================
-    # Estimation of Evaporation required and ambiental possible
+    # Estimation of Evaporation required and environmental possible
     # =============================================================================
     #  evaporation required for heat balance per unit area.
     Ereq_aux = Ereq(M_rest, W, Dry_Heat_Loss, Cres, Eres)  # [W] Required evaporative heat loss for survivability.
@@ -986,14 +1003,14 @@ HEAT-Lim V3 source code:
     # Estimation  Byophisical (Env + clothing) and accouting wettedness(wettedness)
     # maximum evaporative heat loss
     # =============================================================================
-    Psk_s = Psa_kPa_from_TaC(Tskmax_C)  # [kPa] Saturated vapour pressure at the skin. Assumption of saturated water RH=100% at skin surface.
+    Psk_s = Psa_kPa_from_TaC(tsk_max)  # [kPa] Saturated vapour pressure at the skin. Assumption of saturated water RH=100% at skin surface.
     he_cof_aux = he_cof(hc_cof)  # [W·m⁻²·kPa⁻¹] Evaporative heat transfer coefficient.
     # Byophisical Emax (Env + clothing) 
-    Emax_env_aux = Emax_env(Psk_s, Pv_kPa, Re_cl, he_cof_aux, Icl, AD)  # [W] Maximum evaporative heat loss constrained by clothing.
+    Emax_env_aux = Emax_env(Psk_s, Pv_kPa, Re_cl, he_cof_aux, Icl, ad)  # [W] Maximum evaporative heat loss constrained by clothing.
     Emax_env_aux = np.maximum(Emax_env_aux, 0) #Most conditions are non-negative
     
     # Physiological Emax (Env + clothing + wettedness) 
-    Emax_wettedness_aux = Emax_wettedness(wmax, Psk_s, Pv_kPa, Re_cl, he_cof_aux, Icl, AD)  # [W] Maximum evaporative heat loss constrained by wettedness.
+    Emax_wettedness_aux = Emax_wettedness(wmax, Psk_s, Pv_kPa, Re_cl, he_cof_aux, Icl, ad)  # [W] Maximum evaporative heat loss constrained by wettedness.
     Emax_wettedness_aux = np.maximum(Emax_wettedness_aux, 0) #Most conditions are non-negative     
     # =============================================================================
     # Estimation of Sweat requirements and Emax constrained to the possible sweat rate

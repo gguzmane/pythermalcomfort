@@ -1397,8 +1397,8 @@ class _HeatLimProfiles:
             message = f"Icl must be between 0 and 1 clo, got {self.Icl}"
             raise ValueError(message)
 
-        if self.Re_cl <= 0:
-            message = f"Re_cl must be > 0, got {self.Re_cl}"
+        if self.Re_cl < 0:
+            message = f"Re_cl must be a non-negative number, got {self.Re_cl}"
             raise ValueError(message)
 
         if self.wmax <= 0:
