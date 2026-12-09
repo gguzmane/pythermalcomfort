@@ -3,10 +3,12 @@ Changelog
 
 Unreleased
 ----------
-* Added ``heat_lim``, the ASU-USYD HEAT-Lim model for assessing 3- and 6-hour
-  heat survivability and livability through maximum sustainable metabolic rate
-  estimates (``Mmax``), with predefined young and older adult profiles and
-  support for custom personal profiles.
+* Added the ASU-USYD HEAT-Lim V3 model, with independent
+  ``heat_survivability`` and ``heat_livability`` functions for assessing
+  3- and 6-hour heat survivability and livability through maximum
+  sustainable metabolic rate estimates (``Mmax``) and heat stress compensability 
+  at 1.5 MET (``UHS_1p5MET``), respectively. Both functions support predefined young
+  and older adult profiles and custom personal profiles.
 
 * Avoid division by zero in the PHS radiative heat transfer coefficient when
   clothing and radiant temperatures are equal. This also fixes threshold searches

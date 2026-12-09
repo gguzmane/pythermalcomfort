@@ -814,136 +814,147 @@ def heat_survivability(
     vr: float | np.ndarray,
     profile: _HeatLimProfiles,
     ) -> HEATLimSurvivability:
+
     """Assess human survivability to heat stroke death under constant environmental conditions.
 
-ASU-USYD HEAT-Lim applies partitional calorimetry principles to estimate
-human-environment heat exchange and assess survivability over 3-hour and
-6-hour constant exposures, as well as the maximum sustainable metabolic
-rate (Mmax) under the same conditions.
+    ASU-USYD HEAT-Lim applies partitional calorimetry principles to estimate
+    human-environment heat exchange and assess human survivability over
+    3-hour and 6-hour constant heat exposures.
 
-The model is intended for steady-state analyses in which thermoregulatory
-responses have reached their physiological limits, including maximum skin
-temperature, maximal sweat rate, and maximum skin wettedness.
+    The model is intended for steady-state analyses in which thermoregulatory
+    responses have reached their physiological limits, including maximum skin
+    temperature, maximal sweat rate, and maximum skin wettedness.
 
-The model builds on the physiological survivability and liveability framework
-described by Vanos et al. (2023). This implementation corresponds to
-HEAT-Lim V3, which includes subsequent scientific and computational updates
-documented in the HEAT-Lim repository.
+    The model builds on the physiological survivability and liveability framework
+    described by Vanos et al. (2023). This implementation corresponds to
+    HEAT-Lim V3, which includes subsequent scientific and computational updates.
 
-References
-----------
-Vanos, J. K., Guzman-Echavarria, G., Baldwin, J. W., Bongers, C. C. W. G.,
-Ebi, K. L., & Jay, O. (2023). A physiological approach for assessing human
-survivability and liveability to heat in a changing climate.
-Nature Communications, 14, 7653.
-https://doi.org/10.1038/s41467-023-43121-5
+    Further information on the scientific formulation, model assumptions,
+    personal profile parameters, and version history is available in the
+    `official HEAT-Lim repository
+    <https://github.com/Heat-Futures-Laboratory/HEAT-Lim>`_.
 
-HEAT-Lim V3 source code:
-<GitHub repository URL: https://github.com/Heat-Futures-Laboratory/HEAT-Lim>
+    Parameters
+    ----------
+    tdb : float or array-like
+        Dry-bulb air temperature in degrees Celsius (°C).
+    tr : float or array-like
+        Mean radiant temperature in degrees Celsius (°C).
+    rh : float or array-like
+        Relative humidity in percent (%). Values must be in the interval [0, 100].
+    vr : float or array-like
+        Relative air speed in metres per second (m/s). For this model,
+        non-relative air speed may also be used. Values must be in the
+        interval [0.1, 15].
+    profile : _HeatLimProfiles
+        HEAT-Lim personal profile. Use one of the predefined profiles from
+        :class:`pythermalcomfort.models.heat_lim.Profiles` or create a custom
+        ``_HeatLimProfiles`` instance.
 
-Parameters
-----------
-tdb : float or array-like
-    Dry-bulb air temperature in degrees Celsius (°C).
-tr : float or array-like
-    Mean radiant temperature in degrees Celsius (°C).
-rh : float or array-like
-    Relative humidity in percent (%). Values must be in the interval [0, 100].
-vr : float or array-like
-    Relative air speed in metres per second (m/s). For this model, non-relative
-    air speed may also be used. Values must be in the interval [0.1, 15].
-profile : _HeatLimProfiles
-    HEAT-Lim personal profile. Use one of the predefined profiles from
-    :class:`pythermalcomfort.models.heat_lim.Profiles` or create a custom
-    ``_HeatLimProfiles`` instance.
-    
-    At difference of livability assessment, personal profile provides
-    for survivability analysis uses the function uses ``mass``, ``height``,
-    ``wmax``, and ``srmax`` from the selected profile. Clothing and posture
-    values stored in the profile are overridden by the fixed survivability
-    assumptions described below (i.e., nude and sitting).
-    
-Returns
--------
-HEATLimSurvivability
-    Dataclass containing 3-hour and 6-hour survivability outcomes,
-    survivability mechanism flags, and the heat-exchange quantities used
-    in the survivability assessment.    
-Raises
-------
-ValueError
-    If any environmental input contains NaN or infinity.
+        The survivability assessment uses ``mass``, ``height``, ``wmax``,
+        and ``srmax`` from the selected profile. Clothing and posture
+        parameters are overridden by the fixed survivability assumptions
+        described in the Notes section.
 
-Examples
---------
+    Returns
+    -------
+    HEATLimSurvivability
+        Dataclass containing 3-hour and 6-hour survivability outcomes
+        and their corresponding survivability mechanism flags.
 
-Scalar input:
+        Survivability outcomes are expressed as 1.0 (survivable)
+        or 0.0 (non-survivable).
 
-.. code-block:: python
+    Raises
+    ------
+    TypeError
+        If ``profile`` is not a ``_HeatLimProfiles`` instance.
+    ValueError
+        If environmental inputs contain NaN or infinity, dry-bulb air
+        temperature or mean radiant temperature is outside [-200, 200],
+        relative humidity is outside [0, 100], air speed is outside
+        [0.1, 15], or environmental inputs are not broadcastable
+        to a common shape.
 
-```
-from HEATLim_V3 import heat_survivability, Profiles
+    Notes
+    -----
+    To maintain consistency with the Sherwood and Huber 35 °C wet-bulb
+    survivability rationale, this assessment represents a nude person in a
+    seated posture. Therefore, ``heat_survivability()`` uses fixed values of
+    ``Icl = 0 clo``, ``Re_cl = 0 m²·kPa·W⁻¹``, and ``f_eff = 0.70``.
 
-results = heat_survivability(
-    tdb=38,
-    tr=45,
-    rh=20,
-    vr=0.8,
-    profile=Profiles.YOUNG_ADULT,
-)
+    These fixed assumptions override ``Icl``, ``Re_cl``, and ``f_eff`` stored
+    in the supplied personal profile. The profile-specific morphology and
+    physiological capacity parameters are retained.
 
-print(f"Survive 3H constant exposure: {results.survive3H}")
-print(f"Flag 3H constant exposure: {results.flag_survivability_3H}")
-print(f"Survive 6H constant exposure: {results.survive6H}")
-print(f"Flag 6H constant exposure: {results.flag_survivability_6H}")
-```
+    The assessment assumes a metabolic rate of 1.5 METs.
 
-Array input:
+    These assumptions apply only to the survivability assessment and are not
+    automatically applied to the independent livability assessment.
 
-.. code-block:: python
+    The environmental temperature validation thresholds are intended to
+    reject erroneous inputs, such as dataset sentinel values, and do not
+    represent scientifically established model applicability limits.
 
-```
-import numpy as np
-from HEATLim_V3 import heat_survivability, Profiles
+    Examples
+    --------
+    Scalar input:
 
-temperature = np.arange(25, 60, 0.1)
-humidity = np.arange(0.5, 100.5, 0.5)
-Ta_C, RH = np.meshgrid(temperature, humidity)
-Av_ms = np.ones(Ta_C.shape) * 1
-mrt_C = Ta_C.copy()
+    .. code-block:: python
 
-results = heat_survivability(
-    tdb=Ta_C,
-    tr=mrt_C,
-    rh=RH,
-    vr=Av_ms,
-    profile=Profiles.YOUNG_ADULT,
-)
+        from pythermalcomfort.models import heat_survivability
+        from pythermalcomfort.models.heat_lim import Profiles
 
-print(f"Survive 3H constant exposure: {results.survive3H.shape}")
-print(results.survive3H[0, 0])
-print(results.flag_survivability_3H[0, 0])
-print(f"Survive 6H constant exposure: {results.survive6H.shape}")
-print(results.survive6H[0, 0])
-print(results.flag_survivability_6H[0, 0])
+        results = heat_survivability(
+            tdb=38,
+            tr=45,
+            rh=20,
+            vr=0.8,
+            profile=Profiles.YOUNG_ADULT,
+        )
 
-Notes
------
-To maintain consistency with the Sherwood and Huber 35 °C wet-bulb
-survivability rationale, this analysis represents a nude person in a
-seated posture. Therefore, ``heat_survivability()`` uses fixed values of
-``Icl = 0 clo``, ``Re_cl = 0 m²·kPa·W⁻¹``, and ``f_eff = 0.70``.
+        print(results.survive3H)
+        print(results.flag_survivability_3H)
+        print(results.survive6H)
+        print(results.flag_survivability_6H)
 
-These fixed assumptions override ``Icl``, ``Re_cl``, and ``f_eff`` stored
-in the supplied personal profile. The profile-specific morphology and
-physiological capacity parameters—``mass``, ``height``, ``wmax``, and
-``srmax``—are retained.
+    Array input:
 
-These assumptions apply only to the survivability analysis and are not
-automatically applied to the independent livability analysis.
+    .. code-block:: python
 
-```
-"""
+        import numpy as np
+        from pythermalcomfort.models import heat_survivability
+        from pythermalcomfort.models.heat_lim import Profiles
+
+        temperature = np.arange(25, 60, 0.1)
+        humidity = np.arange(0.5, 100.5, 0.5)
+        Ta_C, RH = np.meshgrid(temperature, humidity)
+        Av_ms = np.ones(Ta_C.shape)
+        mrt_C = Ta_C.copy()
+
+        results = heat_survivability(
+            tdb=Ta_C,
+            tr=mrt_C,
+            rh=RH,
+            vr=Av_ms,
+            profile=Profiles.YOUNG_ADULT,
+        )
+
+        print(results.survive3H.shape)
+        print(results.survive3H[0, 0])
+        print(results.flag_survivability_3H[0, 0])
+        print(results.survive6H.shape)
+        print(results.survive6H[0, 0])
+        print(results.flag_survivability_6H[0, 0])
+
+    References
+    ----------
+    Vanos, J. K., Guzman-Echavarria, G., Baldwin, J. W., Bongers, C. C. W. G.,
+    Ebi, K. L., & Jay, O. (2023). A physiological approach for assessing human
+    survivability and liveability to heat in a changing climate.
+    Nature Communications, 14, 7653.
+    https://doi.org/10.1038/s41467-023-43121-5
+    """
     HeatLimInputs(
         tdb=tdb,
         tr=tr,
@@ -1049,120 +1060,143 @@ def heat_livability(
     vr: float | np.ndarray,
     profile: _HeatLimProfiles,
     ) -> HEATLimLivability:
-    """Assess human  livability to heat under constant environmental conditions.
 
-ASU-USYD HEAT-Lim applies partitional calorimetry principles to estimate
-human-environment heat exchange and assess survivability over 3-hour and
-6-hour constant exposures, as well as the maximum sustainable metabolic
-rate (Mmax) under the same conditions.
+    """Assess human livability to heat under constant environmental conditions.
 
-The model is intended for steady-state analyses in which thermoregulatory
-responses have reached their physiological limits, including maximum skin
-temperature, maximal sweat rate, and maximum skin wettedness.
+    ASU-USYD HEAT-Lim applies partitional calorimetry principles to estimate
+    human-environment heat exchange and assess human livability through
+    estimates of the maximum sustainable metabolic rate (Mmax) at which
+    heat balance can be maintained.
 
-The model builds on the physiological survivability and liveability framework
-described by Vanos et al. (2023). This implementation corresponds to
-HEAT-Lim V3, which includes subsequent scientific and computational updates
-documented in the HEAT-Lim repository.
+    The model is intended for steady-state analyses in which thermoregulatory
+    responses have reached their physiological limits, including maximum skin
+    temperature, maximal sweat rate, and maximum skin wettedness.
 
-References
-----------
-Vanos, J. K., Guzman-Echavarria, G., Baldwin, J. W., Bongers, C. C. W. G.,
-Ebi, K. L., & Jay, O. (2023). A physiological approach for assessing human
-survivability and liveability to heat in a changing climate.
-Nature Communications, 14, 7653.
-https://doi.org/10.1038/s41467-023-43121-5
+    The model builds on the physiological survivability and liveability framework
+    described by Vanos et al. (2023). This implementation corresponds to
+    HEAT-Lim V3, which includes subsequent scientific and computational updates.
 
-HEAT-Lim V3 source code:
-<GitHub repository URL: https://github.com/Heat-Futures-Laboratory/HEAT-Lim>
+    Further information on the scientific formulation, model assumptions,
+    personal profile parameters, and version history is available in the
+    `official HEAT-Lim repository
+    <https://github.com/Heat-Futures-Laboratory/HEAT-Lim>`_.
 
-Parameters
-----------
-tdb : float or array-like
-    Dry-bulb air temperature in degrees Celsius (°C).
-tr : float or array-like
-    Mean radiant temperature in degrees Celsius (°C).
-rh : float or array-like
-    Relative humidity in percent (%). Values must be in the interval [0, 100].
-vr : float or array-like
-    Relative air speed in metres per second (m/s). For this model, non-relative
-    air speed may also be used. Values must be in the interval [0.1, 15].
-profile : _HeatLimProfiles
-    HEAT-Lim personal profile. Use one of the predefined profiles from
-    :class:`pythermalcomfort.models.heat_lim.Profiles` or create a custom
-    ``_HeatLimProfiles`` instance.
+    Parameters
+    ----------
+    tdb : float or array-like
+        Dry-bulb air temperature in degrees Celsius (°C).
+    tr : float or array-like
+        Mean radiant temperature in degrees Celsius (°C).
+    rh : float or array-like
+        Relative humidity in percent (%). Values must be in the interval [0, 100].
+    vr : float or array-like
+        Relative air speed in metres per second (m/s). For this model,
+        non-relative air speed may also be used. Values must be in the
+        interval [0.1, 15].
+    profile : _HeatLimProfiles
+        HEAT-Lim personal profile. Use one of the predefined profiles from
+        :class:`pythermalcomfort.models.heat_lim.Profiles` or create a custom
+        ``_HeatLimProfiles`` instance.
+
+        Unlike the survivability assessment, the livability assessment uses
+        all parameters from the supplied personal profile, including clothing
+        and posture.
+
+    Returns
+    -------
+    HEATLimLivability
+        Dataclass containing uncompensable heat stress status at 1.5 metabolic equivalents (MET)
+        (``UHS_1p5MET``) and maximum sustainable metabolic rate in watts
+        (``Mmax_W``) and translated into MET (``Mmax``).
+
+    Raises
+    ------
+    TypeError
+        If ``profile`` is not a ``_HeatLimProfiles`` instance.
+    ValueError
+        If environmental inputs contain NaN or infinity, dry-bulb air
+        temperature or mean radiant temperature is outside [-200, 200],
+        relative humidity is outside [0, 100], air speed is outside
+        [0.1, 15], or environmental inputs are not broadcastable
+        to a common shape.
+
+    Notes
+    -----
+    When heat balance is compensable at 1.5 METs, HEAT-Lim returns
+    ``Mmax_W`` as the maximum sustainable metabolic rate in watts
+    and converts it to ``Mmax`` in METs using the standardized adult
+    resting metabolic rate reference.
+
+    The reported MET value is capped at 10 METs, whereas ``Mmax_W``
+    remains uncapped.
+
+    When heat balance cannot be maintained at 1.5 METs, both values
+    are undefined (NaN) and ``UHS_1p5MET`` is 1.0, indicating
+    uncompensable heat stress. Otherwise, ``UHS_1p5MET`` is 0.0.
+
+    The livability assessment is independent of the survivability assessment.
+    Livability outcomes are not constrained by survivability thresholds.
+
+    The environmental temperature validation thresholds are intended to
+    reject erroneous inputs, such as dataset sentinel values, and do not
+    represent scientifically established model applicability limits.
+
+    Examples
+    --------
+    Scalar input:
+
+    .. code-block:: python
+
+        from pythermalcomfort.models import heat_livability
+        from pythermalcomfort.models.heat_lim import Profiles
+
+        results = heat_livability(
+            tdb=38,
+            tr=45,
+            rh=20,
+            vr=0.8,
+            profile=Profiles.YOUNG_ADULT,
+        )
+
+        print(f"UHS_1p5MET: {results.UHS_1p5MET}")
+        print(f"Mmax: {results.Mmax:.2f} METs")
+        print(f"Mmax_W: {results.Mmax_W:.2f} W")
+
+    Array input:
+
+    .. code-block:: python
+
+        import numpy as np
+        from pythermalcomfort.models import heat_livability
+        from pythermalcomfort.models.heat_lim import Profiles
+
+        temperature = np.arange(25, 60, 0.1)
+        humidity = np.arange(0.5, 100.5, 0.5)
+        Ta_C, RH = np.meshgrid(temperature, humidity)
+        Av_ms = np.ones(Ta_C.shape)
+        mrt_C = Ta_C.copy()
+
+        results = heat_livability(
+            tdb=Ta_C,
+            tr=mrt_C,
+            rh=RH,
+            vr=Av_ms,
+            profile=Profiles.YOUNG_ADULT,
+        )
+
+        print(results.Mmax.shape)
+        print(results.Mmax[0, 0])
+        print(results.Mmax_W[0, 0])
+
+    References
+    ----------
+    Vanos, J. K., Guzman-Echavarria, G., Baldwin, J. W., Bongers, C. C. W. G.,
+    Ebi, K. L., & Jay, O. (2023). A physiological approach for assessing human
+    survivability and liveability to heat in a changing climate.
+    Nature Communications, 14, 7653.
+    https://doi.org/10.1038/s41467-023-43121-5
+    """
     
-Returns
--------
-HEATLimLivability
-    Dataclass containing heat stress compensability at 1.5 MET,
-    and maximum sustainable metabolic rate (Mmax) in watts and
-    translated into metabolic equivalents (MET 19-59 y).
-    
-Raises
-------
-ValueError
-    If any environmental input contains NaN or infinity.
-
-Examples
---------
-
-Scalar input:
-
-.. code-block:: python
-
-```
-from HEATLim_V3 import heat_livability, Profiles
-
-results = heat_livability(
-    tdb=38,
-    tr=45,
-    rh=20,
-    vr=0.8,
-    profile=Profiles.YOUNG_ADULT,
-)
-
-print(f"UHS_1p5MET: {results.UHS_1p5MET:.2f} (True,False)")
-print(f"Mmax: {results.Mmax:.2f} METs")
-print(f"Mmax_W: {results.Mmax_W:.2f} W")
-
-```
-
-Array input:
-
-.. code-block:: python
-
-```
-import numpy as np
-from HEATLim_V3 import heat_livability, Profiles
-
-temperature = np.arange(25, 60, 0.1)
-humidity = np.arange(0.5, 100.5, 0.5)
-Ta_C, RH = np.meshgrid(temperature, humidity)
-Av_ms = np.ones(Ta_C.shape) * 1
-mrt_C = Ta_C.copy()
-
-results = heat_livability(
-    tdb=Ta_C,
-    tr=mrt_C,
-    rh=RH,
-    vr=Av_ms,
-    profile=Profiles.YOUNG_ADULT,
-)
-
-print(results.Mmax.shape)
-print(results.Mmax[0, 0])
-print(results.Mmax_W[0, 0])
-
-Notes
---------
-When heat balance is compensable at 1.5 METs, HEAT-Lim returns `Mmax_W` as the
-maximum metabolic heat production in watts and converts it to `Mmax` in METs.
-The reported MET value is capped at 10 METs. When heat balance cannot be
-maintained at 1.5 METs, both values are undefined (`NaN`) and
-`UHS_1p5MET` is `True`.
-```
-"""
     HeatLimInputs(
         tdb=tdb,
         tr=tr,
