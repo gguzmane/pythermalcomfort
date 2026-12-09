@@ -17,13 +17,10 @@ class Profiles:
 Use attributes such as `Profiles.OLDER_ADULT` or `Profiles.YOUNG_ADULT` to
 access reference profile values.
 
-NOTE: The default global profiles' mass and height represent a global, population-weighted average
-across both sexes and are intended to be broadly representative of the world's population in 2000
-rather than a single country, based on NCD Risk Factor Collaboration (NCD-RisC) datasets (NCD-RisC, 2016, 2026).
-
-However, users targeting a specific country, sex, or present-day cohort can obtain population-specific
-morphology of interest by repeating a similar approach using the NCD-RisC data or by reviewing 
-country-specific databases. 
+For further information on the scientific rationale, parameter selection,
+default personal profiles, and guidance on creating custom profiles,
+see the `official HEAT-Lim repository
+<https://github.com/Heat-Futures-Laboratory/HEAT-Lim>`_.
 """
 
     YOUNG_ADULT = _HeatLimProfiles(mass=61.2, height=1.636, f_eff =0.73, Icl = 0.36, 

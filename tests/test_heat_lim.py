@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from pythermalcomfort.classes_input import _HeatLimProfiles
-from pythermalcomfort.models.heat_lim import Profiles, heat_lim
+from pythermalcomfort.models import heat_livability, heat_survivability
+from pythermalcomfort.models.heat_lim import Profiles
 from tests.conftest import validate_result
 
 
@@ -29,7 +30,14 @@ def _build_profile(profile_data):
     raise ValueError(message)
 
 
-def test_heat_lim() -> None:
+@pytest.mark.parametrize(
+    "model,output_key",
+    [
+        (heat_survivability, "heat_survivability()"),
+        (heat_livability, "heat_livability()"),
+    ],
+)
+def test_heat_lim(model, output_key) -> None:
     """Test HEAT-Lim against established V3 reference cases."""
     reference_path = (
         Path(__file__).parent / "data_driven" / "ts_heat_lim.json"
@@ -42,21 +50,39 @@ def test_heat_lim() -> None:
 
     for entry in reference_table["data"]:
         inputs = entry["inputs"].copy()
-
         inputs["profile"] = _build_profile(inputs["profile"])
 
-        result = heat_lim(**inputs)
+        result = model(**inputs)
 
-        validate_result(
-            result,
-            entry["outputs"],
-            tolerance,
-        )
-        
+        expected_outputs = {
+            key: float(value) if isinstance(value, bool) else value
+            for key, value in entry["outputs"][output_key].items()
+        }
 
-def test_heat_lim_arrays():
+        validate_result(result, expected_outputs, tolerance)
+
+
+@pytest.mark.parametrize(
+    "model,output_fields",
+    [
+        (
+            heat_survivability,
+            [
+                "survive6H",
+                "survive3H",
+                "flag_survivability_6H",
+                "flag_survivability_3H",
+            ],
+        ),
+        (
+            heat_livability,
+            ["UHS_1p5MET", "Mmax", "Mmax_W"],
+        ),
+    ],
+)
+def test_heat_lim_arrays(model, output_fields):
     """Test vectorized environmental inputs."""
-    result = heat_lim(
+    result = model(
         tdb=np.array([30, 35, 40]),
         tr=np.array([30, 40, 45]),
         rh=np.array([30, 40, 50]),
@@ -64,14 +90,31 @@ def test_heat_lim_arrays():
         profile=Profiles.YOUNG_ADULT,
     )
 
-    assert np.shape(result.Mmax) == (3,)
-    assert np.shape(result.survive6H) == (3,)
-    assert np.shape(result.survive3H) == (3,)
+    for field in output_fields:
+        assert np.shape(getattr(result, field)) == (3,)
 
 
-def test_heat_lim_broadcasting():
+@pytest.mark.parametrize(
+    "model,output_fields",
+    [
+        (
+            heat_survivability,
+            [
+                "survive6H",
+                "survive3H",
+                "flag_survivability_6H",
+                "flag_survivability_3H",
+            ],
+        ),
+        (
+            heat_livability,
+            ["UHS_1p5MET", "Mmax", "Mmax_W"],
+        ),
+    ],
+)
+def test_heat_lim_broadcasting(model, output_fields):
     """Test NumPy broadcasting across environmental inputs."""
-    result = heat_lim(
+    result = model(
         tdb=np.array([[30], [35]]),
         tr=40,
         rh=np.array([20, 40, 60]),
@@ -79,10 +122,11 @@ def test_heat_lim_broadcasting():
         profile=Profiles.YOUNG_ADULT,
     )
 
-    assert np.shape(result.Mmax) == (2, 3)
-    assert np.shape(result.survive6H) == (2, 3)
+    for field in output_fields:
+        assert np.shape(getattr(result, field)) == (2, 3)
 
 
+@pytest.mark.parametrize("model", [heat_survivability, heat_livability])
 @pytest.mark.parametrize(
     "parameter,value",
     [
@@ -90,9 +134,13 @@ def test_heat_lim_broadcasting():
         ("rh", 101),
         ("vr", 0),
         ("vr", 16),
+        ("tdb", -9999),
+        ("tdb", 9999),
+        ("tr", -9999),
+        ("tr", 9999),
     ],
 )
-def test_heat_lim_invalid_ranges(parameter, value):
+def test_heat_lim_invalid_ranges(model, parameter, value):
     """Reject environmental inputs outside accepted ranges."""
     inputs = {
         "tdb": 35,
@@ -105,11 +153,13 @@ def test_heat_lim_invalid_ranges(parameter, value):
     inputs[parameter] = value
 
     with pytest.raises(ValueError):
-        heat_lim(**inputs)
+        model(**inputs)
 
+
+@pytest.mark.parametrize("model", [heat_survivability, heat_livability])
 @pytest.mark.parametrize("parameter", ["tdb", "tr", "rh", "vr"])
 @pytest.mark.parametrize("invalid_value", [np.nan, np.inf, -np.inf])
-def test_heat_lim_non_finite_inputs(parameter, invalid_value):
+def test_heat_lim_non_finite_inputs(model, parameter, invalid_value):
     """Reject environmental inputs containing NaN or infinity."""
     inputs = {
         "tdb": 35,
@@ -125,11 +175,13 @@ def test_heat_lim_non_finite_inputs(parameter, invalid_value):
         ValueError,
         match="must contain only finite values",
     ):
-        heat_lim(**inputs)
-        
+        model(**inputs)
+
+
+@pytest.mark.parametrize("model", [heat_survivability, heat_livability])
 @pytest.mark.parametrize("parameter", ["tdb", "tr", "rh", "vr"])
 @pytest.mark.parametrize("invalid_value", [np.nan, np.inf, -np.inf])
-def test_heat_lim_non_finite_arrays(parameter, invalid_value):
+def test_heat_lim_non_finite_arrays(model, parameter, invalid_value):
     """Reject vectorized environmental inputs containing non-finite values."""
     inputs = {
         "tdb": np.array([35.0, 36.0]),
@@ -145,12 +197,14 @@ def test_heat_lim_non_finite_arrays(parameter, invalid_value):
         ValueError,
         match=f"{parameter} must contain only finite values",
     ):
-        heat_lim(**inputs)
-        
-def test_heat_lim_invalid_profile():
+        model(**inputs)
+
+
+@pytest.mark.parametrize("model", [heat_survivability, heat_livability])
+def test_heat_lim_invalid_profile(model):
     """Reject invalid personal profile objects."""
     with pytest.raises(TypeError):
-        heat_lim(
+        model(
             tdb=35,
             tr=40,
             rh=30,
@@ -159,13 +213,58 @@ def test_heat_lim_invalid_profile():
         )
 
 
-def test_heat_lim_invalid_broadcasting():
+@pytest.mark.parametrize("model", [heat_survivability, heat_livability])
+def test_heat_lim_invalid_broadcasting(model):
     """Reject environmental inputs with incompatible shapes."""
     with pytest.raises(ValueError):
-        heat_lim(
+        model(
             tdb=np.array([30, 35]),
             tr=np.array([30, 35, 40]),
             rh=30,
             vr=1,
             profile=Profiles.YOUNG_ADULT,
         )
+        
+def test_heat_lim_independent_assumptions():
+    """Verify that clothing and posture affect livability but not survivability."""
+    default = Profiles.YOUNG_ADULT
+
+    custom = _HeatLimProfiles(
+        mass=default.mass,
+        height=default.height,
+        f_eff=0.85,
+        Icl=0.8,
+        Re_cl=0.02,
+        wmax=default.wmax,
+        srmax=default.srmax,
+    )
+
+    inputs = {
+        "tdb": 38,
+        "tr": 45,
+        "rh": 20,
+        "vr": 0.8,
+    }
+
+    surv_default = heat_survivability(**inputs, profile=default)
+    surv_custom = heat_survivability(**inputs, profile=custom)
+
+    live_default = heat_livability(**inputs, profile=default)
+    live_custom = heat_livability(**inputs, profile=custom)
+
+    # Survivability must remain unchanged.
+    for field in [
+        "survive6H",
+        "survive3H",
+        "flag_survivability_6H",
+        "flag_survivability_3H",
+    ]:
+        np.testing.assert_equal(
+            getattr(surv_default, field),
+            getattr(surv_custom, field),
+        )
+
+    # Livability must respond to the modified clothing and posture.
+    assert np.isfinite(live_default.Mmax)
+    assert np.isfinite(live_custom.Mmax)
+    assert not np.isclose(live_default.Mmax, live_custom.Mmax)

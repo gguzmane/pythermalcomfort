@@ -1,20 +1,24 @@
 {
   "information": {
-    "summary": "HEAT-Lim V3 reference cases for survivability, livability, and custom profiles. Values generated from the self-contained HEAT-Lim V3 scientific implementation.",
-    "version": "1.0.0",
+    "version": "3.0.0",
     "license": "MIT",
-    "source": "HEAT-Lim_dev: heat_lim_reference_cases.py"
+    "source": "HEAT-Lim V3 canonical implementation: model/HEATLim_V3.py",
+    "generator": "tests/generate_reference_json.py",
+    "summary": "Compact named reference cases for split survivability and livability functions.",
+    "status": "provisional; review after confirming default-profile parameters"
   },
   "tolerance": {
     "survive6H": 0,
     "survive3H": 0,
+    "flag_survivability_6H": 0,
+    "flag_survivability_3H": 0,
     "UHS_1p5MET": 0,
     "Mmax": 1e-06,
     "Mmax_W": 1e-06
   },
   "data": [
     {
-      "name": "typical_survivable",
+      "name": "typical_survivable_young",
       "description": "Typical survivable conditions",
       "inputs": {
         "tdb": 30,
@@ -27,19 +31,25 @@
         }
       },
       "outputs": {
-        "survive6H": true,
-        "survive3H": true,
-        "UHS_1p5MET": false,
-        "Mmax": 5.46666106,
-        "Mmax_W": 486.8395139
+        "heat_survivability()": {
+          "survive6H": true,
+          "survive3H": true,
+          "flag_survivability_6H": 1,
+          "flag_survivability_3H": 1
+        },
+        "heat_livability()": {
+          "UHS_1p5MET": false,
+          "Mmax": 6.119963517501513,
+          "Mmax_W": 445.3301612853291
+        }
       }
     },
     {
-      "name": "near_survivability_threshold",
-      "description": "Near survivability threshold with high radiant exposure",
+      "name": "near_survivability_threshold_older",
+      "description": "Near survivability threshold with high radiant exposure; not livable at 1.5 MET, but survivable for the assessed exposure durations",
       "inputs": {
         "tdb": 35,
-        "tr": 70,
+        "tr": 65,
         "rh": 30,
         "vr": 1.0,
         "profile": {
@@ -48,20 +58,26 @@
         }
       },
       "outputs": {
-        "survive6H": false,
-        "survive3H": true,
-        "UHS_1p5MET": true,
-        "Mmax": null,
-        "Mmax_W": null
+        "heat_survivability()": {
+          "survive6H": true,
+          "survive3H": true,
+          "flag_survivability_6H": 1,
+          "flag_survivability_3H": 1
+        },
+        "heat_livability()": {
+          "UHS_1p5MET": true,
+          "Mmax": null,
+          "Mmax_W": null
+        }
       }
     },
     {
-      "name": "non_livable_but_survivable",
-      "description": "Non-livable but survivable conditions",
+      "name": "near_livable_threshold_older",
+      "description": "Livable close to 1.5 MET and survivable for the assessed exposure durations",
       "inputs": {
-        "tdb": 35,
-        "tr": 60,
-        "rh": 30,
+        "tdb": 43,
+        "tr": 43,
+        "rh": 20,
         "vr": 1.0,
         "profile": {
           "type": "predefined",
@@ -69,16 +85,22 @@
         }
       },
       "outputs": {
-        "survive6H": true,
-        "survive3H": true,
-        "UHS_1p5MET": true,
-        "Mmax": null,
-        "Mmax_W": null
+        "heat_survivability()": {
+          "survive6H": true,
+          "survive3H": true,
+          "flag_survivability_6H": 1,
+          "flag_survivability_3H": 1
+        },
+        "heat_livability()": {
+          "UHS_1p5MET": false,
+          "Mmax": 1.8359844520003596,
+          "Mmax_W": 133.59871342181978
+        }
       }
     },
     {
-      "name": "non_survivable",
-      "description": "Non-survivable conditions for a young adult",
+      "name": "non_survivable_young",
+      "description": "Non-survivable conditions for a young-adult profile; maximum sweat production is insufficient",
       "inputs": {
         "tdb": 45,
         "tr": 65,
@@ -90,37 +112,22 @@
         }
       },
       "outputs": {
-        "survive6H": false,
-        "survive3H": false,
-        "UHS_1p5MET": true,
-        "Mmax": null,
-        "Mmax_W": null
-      }
-    },
-    {
-      "name": "high_heat_stress_young_adult",
-      "description": "High heat stress case with survivability retained for the young-adult profile",
-      "inputs": {
-        "tdb": 48,
-        "tr": 48,
-        "rh": 10,
-        "vr": 1.0,
-        "profile": {
-          "type": "predefined",
-          "name": "YOUNG_ADULT"
+        "heat_survivability()": {
+          "survive6H": false,
+          "survive3H": false,
+          "flag_survivability_6H": 4,
+          "flag_survivability_3H": 4
+        },
+        "heat_livability()": {
+          "UHS_1p5MET": true,
+          "Mmax": null,
+          "Mmax_W": null
         }
-      },
-      "outputs": {
-        "survive6H": true,
-        "survive3H": true,
-        "UHS_1p5MET": false,
-        "Mmax": 2.61070847,
-        "Mmax_W": 232.49951467
       }
     },
     {
       "name": "custom_young_adult_bmi22",
-      "description": "Custom young-adult profile with BMI 22 in a hot-dry environment with elevated radiant exposure",
+      "description": "Custom young-adult profile with BMI 22 in a hot-dry environment and elevated radiant exposure",
       "inputs": {
         "tdb": 38,
         "tr": 45,
@@ -138,11 +145,17 @@
         }
       },
       "outputs": {
-        "survive6H": true,
-        "survive3H": true,
-        "UHS_1p5MET": false,
-        "Mmax": 3.93950808,
-        "Mmax_W": 263.71342881
+        "heat_survivability()": {
+          "survive6H": true,
+          "survive3H": true,
+          "flag_survivability_6H": 1,
+          "flag_survivability_3H": 1
+        },
+        "heat_livability()": {
+          "UHS_1p5MET": false,
+          "Mmax": 3.939508084218566,
+          "Mmax_W": 263.7134288132498
+        }
       }
     }
   ]
