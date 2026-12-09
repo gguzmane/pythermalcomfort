@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from pythermalcomfort.classes_input import HeatLimInputs, _HeatLimProfiles
-from pythermalcomfort.classes_return import HEATLim
+from pythermalcomfort.classes_return import HEATLimLivability, HEATLimSurvivability
 
 Lh_vap =  2426	#J·g-1	Heat of vaporisation of sweat at 30⁰C. 
 sigma = 5.67E-08	#W·m-2·K-4	Stefan-Boltzmann constant.
@@ -729,7 +729,7 @@ tuple
     return survivability, flag_survivability
 
 
-def livability_Mmax(Ereq:float,Emax_wettedness:float,Emax_sweat:float,M_rest:float, Mass:float) -> float:
+def livability_Mmax(Ereq:float, Emax_wettedness:float,Emax_sweat:float, Dry_Heat_Loss:float, Cres:float, Eres:float, mass:float) -> float:
     """Estimate livability to a given environment.
 
 Livability is the maximum metabolic rate (Mmax) that can be generated while S≤0, 
@@ -738,62 +738,30 @@ sustained activity levels (intensity but not duration) possible without unchecke
 rises in Tcore (i.e., uncompensable heat stress) within a given steady-state 
 thermal environment. 
 
-After checking that heat stress is compensable at a certain minimum metabolic rate (M_rest),
-by comparing (Ereq ≤ Emaxlim), Mmax is estimated reorganizing the heat balance equation asssuming
-an imbalance S≤0, with S = S_available.
-
-Therefore Mmax accounts for the metabolic heat from rest-to-sedentary activities 
-plus that extra heat available to be produced and keep heat stress compensable:
-    
-   Mmax = S_available + M_rest 
-    
-Therefore, at the momment the heat imbalance (Ereq ≤ Emaxlim or S≤0), and 
-assuming M_rest could be seen as:
-
-    (1) Evaluated at M_rest in terms of evaporative exchanges
-        S_available  = Emax_lim - Ereq 
-        
-    or
-    (2) - S_available  = M_rest - Emax_lim  - Hdry - Cres - Eres
-        (evaluating the whole heat balance equation)
-    
-    
-    To remove S_available, and put equations in Mmax terms we replace S_available with (M_max - M_rest):
-    
-    (1)    
-    (M_max - M_rest)   = Emax_lim - Ereq
-    M_max   = Emax_lim - Ereq + M_rest
-    
-    (2)
-    -(M_max - M_rest)   = M_rest - Emax_lim  - Hdry - Cres - Eres
-    - M_max + M_rest   = M_rest - Emax_lim  - Hdry - Cres - Eres
-    - M_max   =  - Emax_lim  - Hdry - Cres - Eres   
-      M_max   =  Emax_lim  + Hdry + Cres + Eres      
-      
-Notice that:
-    - Emax_lim is the minimum value (or most restrictive) among Emax_wettedness and Emax_sweat
-    - The other heat exchanges Emax_lim can be represented either by (Hdry +Cres +Eres) or (Ereq + Hprod). 
-
 Mmax is capped at 10 METs to prevent unrealistically high estimates under 
 cooler conditions and removing the previous recommendation to restrict livability
 analyses to air temperatures above 25°C. This change was already applied in HEAT-Lim V2.
 
-For V3, we change the equation for Mmax from (M_max   = Emax_lim - Ereq + M_rest) 
+For V3, we change the equation for Mmax from (M_max   = Emax_lim - Ereq + M_ref) 
 to (M_max   =  Emax_lim  + Hdry + Cres + Eres) since future developments will solve M_max iteratively
 to not assume Cres and Eres at 1.5 MET.
     
 Parameters
 ----------
-Ereq : float
-    Required evaporative heat loss [W].
-Emax_wettedness : float
-    Maximum evaporative heat loss constrained by wettedness [W].
-Emax_sweat : float
-    Maximum evaporative heat loss constrained by sweat rate [W].
-M_rest : float
-    Rest-to-sedentary metabolic rate [W].
-Mass : float
-    Body mass [kg].
+Ereq : float or array-like of float
+    Required evaporative heat loss at skin for heat balance at 1.5 METs[W].
+Emax_wet : float or list of floats
+    Maximum environmental rate of evaporative heat loss at skin constrained by clothing and maximum skin wettedness [W]
+Emax_sweat : float or list of floats
+    Maximum environmental rate of evaporative heat loss at skin allowable from maximum sweat rate and sweating efficiency[W]
+Dry_Heat_Loss : float
+    Rate of heat exchange, loss (+) or gain (-), at skin via convection and radiation [W]
+Cres : float or list of floats
+    Rate of heat loss in respiration through convection at 1.5 METs[W]
+Eres : float or list of floats
+    Rate of heat loss in respiration through evaporation at 1.5 METs[W]
+mass : float
+    Body mass [kg].   
 
 Returns
 -------
@@ -808,14 +776,12 @@ float
     Capped maximum metabolic rate [MET], translated into relevant physical activity metric with reference to young adults compendium
 
 """
-
     Emax_lim = np.min([Emax_wettedness,Emax_sweat],axis=0)
     compensability = np.where(Ereq <= Emax_lim, True,False) 
-    
-    Mmax = Emax_lim - Ereq + M_rest
+    Mmax = Emax_lim + Dry_Heat_Loss + Cres + Eres
     
     Mmax_W = np.where(compensability, Mmax, np.nan) # This set the minimum value at rest-sedentary as 1.5 METs
-    Mmax_MET = MetabolicRate_W_to_MET_Mass(Mmax_W,Mass) #Convert to METs
+    Mmax_MET = MetabolicRate_W_to_MET_mass(Mmax_W,mass) #Convert to METs
     Mmax_capped = np.where(Mmax_MET > 10, 10, Mmax_MET) #if Mmax is greather than 10 METs
     return Mmax_W, Mmax_capped
 
@@ -841,18 +807,14 @@ An upper limit for this condition can be set with the survivability assesment (f
 # Full HEAT-Lim process
 # =============================================================================
 
-def heat_lim(
-    # tdb: NumericInput | np.ndarray, (Commented to be uncommented for pythermalcomfort)
-    # tr: NumericInput | np.ndarray,
-    # rh: NumericInput | np.ndarray,
-    # vr: NumericInput | np.ndarray,
+def heat_survivability(
     tdb: float | np.ndarray,
     tr: float | np.ndarray,
     rh: float | np.ndarray,
     vr: float | np.ndarray,
     profile: _HeatLimProfiles,
-    ) -> HEATLim:
-    """Assess human survivability and livability to heat under constant environmental conditions.
+    ) -> HEATLimSurvivability:
+    """Assess human survivability to heat stroke death under constant environmental conditions.
 
 ASU-USYD HEAT-Lim applies partitional calorimetry principles to estimate
 human-environment heat exchange and assess survivability over 3-hour and
@@ -867,6 +829,17 @@ The model builds on the physiological survivability and liveability framework
 described by Vanos et al. (2023). This implementation corresponds to
 HEAT-Lim V3, which includes subsequent scientific and computational updates
 documented in the HEAT-Lim repository.
+
+References
+----------
+Vanos, J. K., Guzman-Echavarria, G., Baldwin, J. W., Bongers, C. C. W. G.,
+Ebi, K. L., & Jay, O. (2023). A physiological approach for assessing human
+survivability and liveability to heat in a changing climate.
+Nature Communications, 14, 7653.
+https://doi.org/10.1038/s41467-023-43121-5
+
+HEAT-Lim V3 source code:
+<GitHub repository URL: https://github.com/Heat-Futures-Laboratory/HEAT-Lim>
 
 Parameters
 ----------
@@ -883,67 +856,95 @@ profile : _HeatLimProfiles
     HEAT-Lim personal profile. Use one of the predefined profiles from
     :class:`pythermalcomfort.models.heat_lim.Profiles` or create a custom
     ``_HeatLimProfiles`` instance.
-
+    
+    At difference of livability assessment, personal profile provides
+    for survivability analysis uses the function uses ``mass``, ``height``,
+    ``wmax``, and ``srmax`` from the selected profile. Clothing and posture
+    values stored in the profile are overridden by the fixed survivability
+    assumptions described below (i.e., nude and sitting).
+    
 Returns
 -------
-HEATLim
-    Dataclass containing 3-hour and 6-hour survivability, heat stress compensability at
-    1.5 MET, and maximum sustainable metabolic rate (Mmax) in watts and translated into
-    metabolic equivalents (MET 19-59 y).
-    
+HEATLimSurvivability
+    Dataclass containing 3-hour and 6-hour survivability outcomes,
+    survivability mechanism flags, and the heat-exchange quantities used
+    in the survivability assessment.    
 Raises
 ------
 ValueError
     If any environmental input contains NaN or infinity.
-    
+
 Examples
 --------
+
 Scalar input:
 
->>> from pythermalcomfort.models import heat_lim
->>> from pythermalcomfort.models.heat_lim import Profiles
->>> result = heat_lim(
-...     tdb=38,
-...     tr=45,
-...     rh=20,
-...     vr=0.8,
-...     profile=Profiles.YOUNG_ADULT,
-... )
->>> result.Mmax
->>> result.survive3H
+.. code-block:: python
+
+```
+from HEATLim_V3 import heat_survivability, Profiles
+
+results = heat_survivability(
+    tdb=38,
+    tr=45,
+    rh=20,
+    vr=0.8,
+    profile=Profiles.YOUNG_ADULT,
+)
+
+print(f"Survive 3H constant exposure: {results.survive3H}")
+print(f"Flag 3H constant exposure: {results.flag_survivability_3H}")
+print(f"Survive 6H constant exposure: {results.survive6H}")
+print(f"Flag 6H constant exposure: {results.flag_survivability_6H}")
+```
 
 Array input:
 
->>> import numpy as np
->>> from pythermalcomfort.models import heat_lim
->>> from pythermalcomfort.models.heat_lim import Profiles
->>> temperature = np.arange(25, 60, 0.1)
->>> humidity = np.arange(0.5, 100.5, 0.5)
->>> tdb, rh = np.meshgrid(temperature, humidity)
->>> result = heat_lim(
-...     tdb=tdb,
-...     tr=tdb,
-...     rh=rh,
-...     vr=1.0,
-...     profile=Profiles.YOUNG_ADULT,
-... )
->>> result.Mmax.shape
->>> result.survive3H.shape
+.. code-block:: python
 
-References
-----------
-Vanos, J. K., Guzman-Echavarria, G., Baldwin, J. W., Bongers, C. C. W. G.,
-Ebi, K. L., & Jay, O. (2023). A physiological approach for assessing human
-survivability and liveability to heat in a changing climate.
-Nature Communications, 14, 7653.
-https://doi.org/10.1038/s41467-023-43121-5
+```
+import numpy as np
+from HEATLim_V3 import heat_survivability, Profiles
 
-HEAT-Lim V3 source code:
-<GitHub repository URL: https://github.com/Heat-Futures-Laboratory/HEAT-Lim>
+temperature = np.arange(25, 60, 0.1)
+humidity = np.arange(0.5, 100.5, 0.5)
+Ta_C, RH = np.meshgrid(temperature, humidity)
+Av_ms = np.ones(Ta_C.shape) * 1
+mrt_C = Ta_C.copy()
 
+results = heat_survivability(
+    tdb=Ta_C,
+    tr=mrt_C,
+    rh=RH,
+    vr=Av_ms,
+    profile=Profiles.YOUNG_ADULT,
+)
+
+print(f"Survive 3H constant exposure: {results.survive3H.shape}")
+print(results.survive3H[0, 0])
+print(results.flag_survivability_3H[0, 0])
+print(f"Survive 6H constant exposure: {results.survive6H.shape}")
+print(results.survive6H[0, 0])
+print(results.flag_survivability_6H[0, 0])
+
+Notes
+-----
+To maintain consistency with the Sherwood and Huber 35 °C wet-bulb
+survivability rationale, this analysis represents a nude person in a
+seated posture. Therefore, ``heat_survivability()`` uses fixed values of
+``Icl = 0 clo``, ``Re_cl = 0 m²·kPa·W⁻¹``, and ``f_eff = 0.70``.
+
+These fixed assumptions override ``Icl``, ``Re_cl``, and ``f_eff`` stored
+in the supplied personal profile. The profile-specific morphology and
+physiological capacity parameters—``mass``, ``height``, ``wmax``, and
+``srmax``—are retained.
+
+These assumptions apply only to the survivability analysis and are not
+automatically applied to the independent livability analysis.
+
+```
 """
-
-    inputs = HeatLimInputs(
+    HeatLimInputs(
         tdb=tdb,
         tr=tr,
         rh=rh,
@@ -951,11 +952,12 @@ HEAT-Lim V3 source code:
         profile=profile,
     )
 
-    tdb = np.asarray(inputs.tdb, dtype=float)
-    tr = np.asarray(inputs.tr, dtype=float)
-    rh = np.asarray(inputs.rh, dtype=float)
-    vr = np.asarray(inputs.vr, dtype=float)
-    profile = inputs.profile
+    tdb = np.asarray(tdb, dtype=float)
+    tr = np.asarray(tr, dtype=float)
+    rh = np.asarray(rh, dtype=float)
+    vr = np.asarray(vr, dtype=float)
+    
+    tdb, tr, rh, vr = np.broadcast_arrays(tdb, tr, rh, vr)
     
     #---------------------------------------------------------------------------
     #   Setting personal profile, clothing and activity / utility constants
@@ -966,12 +968,14 @@ HEAT-Lim V3 source code:
     wmax = profile.wmax #[dimensionless] Maximum skin wettedness
     srmax_rel = profile.srmax #[l·h⁻¹.m⁻²] Maximum sweat rate relative to surface area
     srmax_abs = srmax_rel*ad #[l·h⁻¹] Maximum sweat rate 
-    f_eff	= profile.f_eff #[dimensionless] Effective radiative area factor (Relative to corporal posture)
-    Icl = profile.Icl #[clo] Clothing insulation
-    Re_cl = profile.Re_cl#[m²·kPa·W⁻¹] Evaporative clothing resistance
     tsk_max = 36  # [°C] Maximum skin temperature (Informed by Fisher et al. (2025)).
     Emm_sk = 0.98 # [dimensionless] Emissivity of human skin
-    
+
+    # Fixed survivability assumptions: nude and sitting
+    f_eff = 0.70 #[dimensionless] Effective radiative area factor (Relative to corporal posture)
+    Icl = 0.0 #[clo] Clothing insulation
+    Re_cl = 0.0 #[m²·kPa·W⁻¹] Evaporative clothing resistance
+
     #Estimations
     Psa_kPa = Psa_kPa_from_TaC(tdb)  # [kPa] Saturated vapour pressure.
     Pv_kPa = Pv_kPa_from_Psa_RH(Psa_kPa, rh)  # [kPa] Ambient vapour pressure.
@@ -979,7 +983,7 @@ HEAT-Lim V3 source code:
     # =============================================================================
     #  Metabolic Heat Flux (Hprod = M-W)	
     # =============================================================================
-    M_rest = MET_to_MetabolicRate_W_Mass(1.5, mass) # [W] Reference metabolic power assuming 1.5 METs (~1.8 W·kg⁻¹).
+    M_ref_W = MET_to_MetabolicRate_W_mass(1.5, mass) # [W] Reference metabolic power assuming 1.5 METs (~1.8 W·kg⁻¹).
     W =  0 #no work done.						            		
     # =============================================================================
     # Dry Heat Loss from the Skin (C+R)		
@@ -992,13 +996,13 @@ HEAT-Lim V3 source code:
     # =============================================================================
     #  Heat Loss from Respiration (Cres+Eres)	
     # =============================================================================
-    Cres = Cres_from_M_Ta(M_rest, tdb, ad)  # [W] Respiratory convective heat loss.
-    Eres = Eres_from_M_Pa(M_rest, Pv_kPa, ad)  # [W] Respiratory evaporative heat loss.
+    Cres = Cres_from_M_Ta(M_ref_W, tdb, ad)  # [W] Respiratory convective heat loss.
+    Eres = Eres_from_M_Pa(M_ref_W, Pv_kPa, ad)  # [W] Respiratory evaporative heat loss.
     # =============================================================================
     # Estimation of Evaporation required and environmental possible
     # =============================================================================
     #  evaporation required for heat balance per unit area.
-    Ereq_aux = Ereq(M_rest, W, Dry_Heat_Loss, Cres, Eres)  # [W] Required evaporative heat loss for survivability.
+    Ereq_aux = Ereq(M_ref_W, W, Dry_Heat_Loss, Cres, Eres)  # [W] Required evaporative heat loss for survivability.
     # =============================================================================
     # Estimation  Byophisical (Env + clothing) and accouting wettedness(wettedness)
     # maximum evaporative heat loss
@@ -1024,24 +1028,235 @@ HEAT-Lim V3 source code:
     Emax_sweat_aux = Emax_sweat_rate(SRmax, Lh_vap, 1, r)  # [W] Maximum evaporative heat loss constrained by maximum sweat rate.
 
     # =============================================================================
-    # Livability assessment
-    # =============================================================================
-   
-    Mmax_W, Mmax_MET = livability_Mmax(Ereq_aux, Emax_wettedness_aux, Emax_sweat_aux, M_rest, mass) 
-    # =============================================================================
     # Survivability assessment
     # =============================================================================
     survivability_6H, flag_survivability_6H = Survivability(6,Ereq_aux,Emax_wettedness_aux,Emax_sweat_aux,SRreq_aux,SRmax,mass)
     survivability_3H, flag_survivability_3H = Survivability(3,Ereq_aux,Emax_wettedness_aux,Emax_sweat_aux,SRreq_aux,SRmax,mass)
+
+    
+    return HEATLimSurvivability(
+        survive6H=np.asarray(survivability_6H, dtype=float),
+        survive3H=np.asarray(survivability_3H, dtype=float),
+        flag_survivability_6H=flag_survivability_6H,
+        flag_survivability_3H=flag_survivability_3H,
+    )
+    
+    
+def heat_livability(
+    tdb: float | np.ndarray,
+    tr: float | np.ndarray,
+    rh: float | np.ndarray,
+    vr: float | np.ndarray,
+    profile: _HeatLimProfiles,
+    ) -> HEATLimLivability:
+    """Assess human  livability to heat under constant environmental conditions.
+
+ASU-USYD HEAT-Lim applies partitional calorimetry principles to estimate
+human-environment heat exchange and assess survivability over 3-hour and
+6-hour constant exposures, as well as the maximum sustainable metabolic
+rate (Mmax) under the same conditions.
+
+The model is intended for steady-state analyses in which thermoregulatory
+responses have reached their physiological limits, including maximum skin
+temperature, maximal sweat rate, and maximum skin wettedness.
+
+The model builds on the physiological survivability and liveability framework
+described by Vanos et al. (2023). This implementation corresponds to
+HEAT-Lim V3, which includes subsequent scientific and computational updates
+documented in the HEAT-Lim repository.
+
+References
+----------
+Vanos, J. K., Guzman-Echavarria, G., Baldwin, J. W., Bongers, C. C. W. G.,
+Ebi, K. L., & Jay, O. (2023). A physiological approach for assessing human
+survivability and liveability to heat in a changing climate.
+Nature Communications, 14, 7653.
+https://doi.org/10.1038/s41467-023-43121-5
+
+HEAT-Lim V3 source code:
+<GitHub repository URL: https://github.com/Heat-Futures-Laboratory/HEAT-Lim>
+
+Parameters
+----------
+tdb : float or array-like
+    Dry-bulb air temperature in degrees Celsius (°C).
+tr : float or array-like
+    Mean radiant temperature in degrees Celsius (°C).
+rh : float or array-like
+    Relative humidity in percent (%). Values must be in the interval [0, 100].
+vr : float or array-like
+    Relative air speed in metres per second (m/s). For this model, non-relative
+    air speed may also be used. Values must be in the interval [0.1, 15].
+profile : _HeatLimProfiles
+    HEAT-Lim personal profile. Use one of the predefined profiles from
+    :class:`pythermalcomfort.models.heat_lim.Profiles` or create a custom
+    ``_HeatLimProfiles`` instance.
+    
+Returns
+-------
+HEATLimLivability
+    Dataclass containing heat stress compensability at 1.5 MET,
+    and maximum sustainable metabolic rate (Mmax) in watts and
+    translated into metabolic equivalents (MET 19-59 y).
+    
+Raises
+------
+ValueError
+    If any environmental input contains NaN or infinity.
+
+Examples
+--------
+
+Scalar input:
+
+.. code-block:: python
+
+```
+from HEATLim_V3 import heat_livability, Profiles
+
+results = heat_livability(
+    tdb=38,
+    tr=45,
+    rh=20,
+    vr=0.8,
+    profile=Profiles.YOUNG_ADULT,
+)
+
+print(f"UHS_1p5MET: {results.UHS_1p5MET:.2f} (True,False)")
+print(f"Mmax: {results.Mmax:.2f} METs")
+print(f"Mmax_W: {results.Mmax_W:.2f} W")
+
+```
+
+Array input:
+
+.. code-block:: python
+
+```
+import numpy as np
+from HEATLim_V3 import heat_livability, Profiles
+
+temperature = np.arange(25, 60, 0.1)
+humidity = np.arange(0.5, 100.5, 0.5)
+Ta_C, RH = np.meshgrid(temperature, humidity)
+Av_ms = np.ones(Ta_C.shape) * 1
+mrt_C = Ta_C.copy()
+
+results = heat_livability(
+    tdb=Ta_C,
+    tr=mrt_C,
+    rh=RH,
+    vr=Av_ms,
+    profile=Profiles.YOUNG_ADULT,
+)
+
+print(results.Mmax.shape)
+print(results.Mmax[0, 0])
+print(results.Mmax_W[0, 0])
+
+Notes
+--------
+When heat balance is compensable at 1.5 METs, HEAT-Lim returns `Mmax_W` as the
+maximum metabolic heat production in watts and converts it to `Mmax` in METs.
+The reported MET value is capped at 10 METs. When heat balance cannot be
+maintained at 1.5 METs, both values are undefined (`NaN`) and
+`UHS_1p5MET` is `True`.
+```
+"""
+    HeatLimInputs(
+        tdb=tdb,
+        tr=tr,
+        rh=rh,
+        vr=vr,
+        profile=profile,
+    )
+
+    tdb = np.asarray(tdb, dtype=float)
+    tr = np.asarray(tr, dtype=float)
+    rh = np.asarray(rh, dtype=float)
+    vr = np.asarray(vr, dtype=float)
+
+    tdb, tr, rh, vr = np.broadcast_arrays(tdb, tr, rh, vr)
+
+
+    #---------------------------------------------------------------------------
+    #   Setting personal profile, clothing and activity / utility constants
+    #---------------------------------------------------------------------------
+    
+    mass = profile.mass #[kg] Body mass
+    ad  = AD_from_mass_height(profile.mass,profile.height) #[m²] Body surface area
+    wmax = profile.wmax #[dimensionless] Maximum skin wettedness
+    srmax_rel = profile.srmax #[l·h⁻¹.m⁻²] Maximum sweat rate relative to surface area
+    srmax_abs = srmax_rel*ad #[l·h⁻¹] Maximum sweat rate 
+    f_eff	= profile.f_eff #[dimensionless] Effective radiative area factor (Relative to corporal posture)
+    Icl = profile.Icl #[clo] Clothing insulation
+    Re_cl = profile.Re_cl#[m²·kPa·W⁻¹] Evaporative clothing resistance
+    tsk_max = 36  # [°C] Maximum skin temperature (Informed by Fisher et al. (2025)).
+    Emm_sk = 0.98 # [dimensionless] Emissivity of human skin
+    
+    #Estimations
+    Psa_kPa = Psa_kPa_from_TaC(tdb)  # [kPa] Saturated vapour pressure.
+    Pv_kPa = Pv_kPa_from_Psa_RH(Psa_kPa, rh)  # [kPa] Ambient vapour pressure.
+    
+    # =============================================================================
+    #  Metabolic Heat Flux (Hprod = M-W)	
+    # =============================================================================
+    M_ref_W = MET_to_MetabolicRate_W_mass(1.5, mass) # [W] Reference metabolic power assuming 1.5 METs (~1.8 W·kg⁻¹).
+    W =  0 #no work done.						            		
+    # =============================================================================
+    # Dry Heat Loss from the Skin (C+R)		
+    # =============================================================================
+    hc_cof = hc_cof_from_Av(vr)  # [W·m⁻²·K⁻¹] Convective heat transfer coefficient.
+    hr_cof = hr_cof_from_radiant_features(tr, tsk_max, Emm_sk, f_eff)  # [W·m⁻²·K⁻¹] Linear radiative heat transfer coefficient.
+    h_cof = h_cof_from_hc_hr(hc_cof, hr_cof)  # [W·m⁻²·K⁻¹] Combined heat transfer coefficient.
+    t_o = to_from_hr_tr_hc_ta(hr_cof, tr, hc_cof, tdb)  # [°C] Operative temperature.
+    Dry_Heat_Loss = Dry_Heat_Loss_c_plus_r(tsk_max, t_o, Icl, h_cof, ad)  # [W] Dry heat loss by convection and radiation.
+    # =============================================================================
+    #  Heat Loss from Respiration (Cres+Eres)	
+    # =============================================================================
+    Cres = Cres_from_M_Ta(M_ref_W, tdb, ad)  # [W] Respiratory convective heat loss.
+    Eres = Eres_from_M_Pa(M_ref_W, Pv_kPa, ad)  # [W] Respiratory evaporative heat loss.
+    # =============================================================================
+    # Estimation of Evaporation required and environmental possible
+    # =============================================================================
+    #  evaporation required for heat balance per unit area.
+    Ereq_aux = Ereq(M_ref_W, W, Dry_Heat_Loss, Cres, Eres)  # [W] Required evaporative heat loss for survivability.
+    # =============================================================================
+    # Estimation  Byophisical (Env + clothing) and accouting wettedness(wettedness)
+    # maximum evaporative heat loss
+    # =============================================================================
+    Psk_s = Psa_kPa_from_TaC(tsk_max)  # [kPa] Saturated vapour pressure at the skin. Assumption of saturated water RH=100% at skin surface.
+    he_cof_aux = he_cof(hc_cof)  # [W·m⁻²·kPa⁻¹] Evaporative heat transfer coefficient.
+    # Byophisical Emax (Env + clothing) 
+    Emax_env_aux = Emax_env(Psk_s, Pv_kPa, Re_cl, he_cof_aux, Icl, ad)  # [W] Maximum evaporative heat loss constrained by clothing.
+    Emax_env_aux = np.maximum(Emax_env_aux, 0) #Most conditions are non-negative
+    
+    # Physiological Emax (Env + clothing + wettedness) 
+    Emax_wettedness_aux = Emax_wettedness(wmax, Psk_s, Pv_kPa, Re_cl, he_cof_aux, Icl, ad)  # [W] Maximum evaporative heat loss constrained by wettedness.
+    Emax_wettedness_aux = np.maximum(Emax_wettedness_aux, 0) #Most conditions are non-negative     
+    # =============================================================================
+    # Estimation of Sweat requirements and Emax constrained to the possible sweat rate
+    # =============================================================================
+    #Skin wettedness and sweating efficiency
+    wreq_surv = wreq_HSI_skin_wettedness(Ereq_aux, Emax_env_aux)  # [dimensionless] Required skin wettedness.
+    r = Sweating_efficiency_r(wreq_surv)  # [dimensionless] Sweating efficiency.
+    #SRreq_aux = SRreq(Ereq_aux, r, Lh_vap)  # [L·h⁻¹] Required sweat rate for heat balance. (commented bc is not output of this implementation)
+    SRmax = np.ones(tdb.shape)* srmax_abs  # [L·h⁻¹] Maximum sweat rate from profile.
+    Emax_sweat_aux = Emax_sweat_rate(SRmax, Lh_vap, 1, r)  # [W] Maximum evaporative heat loss constrained by maximum sweat rate.
+
+    # =============================================================================
+    # Livability assessment
+    # =============================================================================
+    Mmax_W, Mmax_MET = livability_Mmax(Ereq_aux, Emax_wettedness_aux, Emax_sweat_aux, Dry_Heat_Loss, Cres, Eres, mass) 
+    
     # =============================================================================
     # Identification of non-livable exposures
     # =============================================================================
     UHS_1p5MET = non_livable(Mmax_MET)
 
     
-    return HEATLim(
-        survive6H=survivability_6H,
-        survive3H=survivability_3H,
-        UHS_1p5MET=UHS_1p5MET,
+    return HEATLimLivability(
+        UHS_1p5MET=np.asarray(UHS_1p5MET, dtype=float),
         Mmax=Mmax_MET,
-        Mmax_W=Mmax_W)
+        Mmax_W=Mmax_W,
+    )

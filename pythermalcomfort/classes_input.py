@@ -1432,7 +1432,7 @@ class _HeatLimProfiles:
         
 @dataclass
 class HeatLimInputs(BaseInputs):
-    """Inputs for :func:`pythermalcomfort.models.heat_lim.heat_lim`.
+    """Inputs for :func:`pythermalcomfort.models.heat_lim.heat_survivability` and `ythermalcomfort.models.heat_lim.heat_livability`.
 
     Parameters
     ----------
@@ -1455,8 +1455,10 @@ class HeatLimInputs(BaseInputs):
     TypeError
         If ``profile`` is not a ``_HeatLimProfiles`` instance.
     ValueError
-        If ``rh`` contains values outside [0, 100], ``vr`` contains values
-        outside [0.1, 15], or the environmental inputs are not broadcastable
+        If environmental inputs contain NaN or infinity, dry-bulb air
+        temperature or mean radiant temperature is outside [-200, 200],
+        relative humidity is outside [0, 100], air speed is outside
+        [0.1, 15], or the environmental inputs are not broadcastable
         to a common shape.
     """
 
@@ -1508,10 +1510,9 @@ class HeatLimInputs(BaseInputs):
 
         for name, values in environmental_inputs.items():
             if np.any(~np.isfinite(values)):
-                raise ValueError(
-                    f"{name} must contain only finite values; "
-                    "NaN and infinity are not allowed."
-                )
+                message = (f"{name} must contain only finite values; "
+                    "NaN and infinity are not allowed.")
+                raise ValueError(message)
 
         # Check broadcasting compatibility.
         try:
@@ -1521,6 +1522,18 @@ class HeatLimInputs(BaseInputs):
                 "Input arrays (tdb, tr, rh, vr) are not broadcastable "
                 "to a common shape."
             ) from err
+            
+        # Validate dry-bulb air temperature.
+        if np.any(tdb < -200) or np.any(tdb > 200):
+            raise ValueError(
+                "Dry-bulb air temperature (tdb) must be between -200 and 200 °C (Sentinel values outside this range are physically implausible.)"
+            )
+
+        # Validate mean radiant temperature.
+        if np.any(tr < -200) or np.any(tr > 200):
+            raise ValueError(
+                "Mean radiant temperature (tr) must be between -200 and 200 °C (Sentinel values outside this range are physically implausible.)"
+            )
 
         # Validate relative humidity.
         if np.any(rh < 0) or np.any(rh > 100):

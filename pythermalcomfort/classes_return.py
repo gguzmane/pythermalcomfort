@@ -1143,11 +1143,15 @@ class HEATLimSurvivability(AutoStrMixin):
 
 Attributes
 ----------
-survive6H : bool or array-like of bool
+survive6H : integer or array-like of integers
     Whether the environmental conditions remain non-lethal for heat-stroke during a 6-hour exposure [True, False].
-survive3H : bool or array-like of bool
+survive3H : integer or array-like of integers
     Whether the environmental conditions remain non-lethal for heat-stroke during a 3-hour exposure [True, False].
-   """
+ flag_survivability_6H : integer or array-like of integers
+        Categorical flag describing the physiological mechanism that limits survivability for a 6-hour exposure (see Notes below).
+flag_survivability_3H : integer or array-like of integers
+        Categorical flag describing the physiological mechanism that limits survivability for a 3-hour exposure (see Notes below).
+"""
     survive6H: NumericInput
     survive3H: NumericInput
     flag_survivability_6H: int | np.ndarray
